@@ -81,13 +81,13 @@ Completá lo que está en mayúsculas y pegalo:
 RG=rg-spotify-claude
 LOC=brazilsouth
 ST=stspotify$RANDOM
-IMG=ghcr.io/TU_USUARIO/spotify-claude:latest
+IMG=ghcr.io/tu-usuario-de-github/spotify-claude:latest   # en minúsculas
 
 SPOTIFY_ID='TU_CLIENT_ID'
 SPOTIFY_SECRET='TU_CLIENT_SECRET'
 ANTHROPIC_KEY='sk-ant-...'
 MAIL='tumail@gmail.com'
-MAIL_PASS='abcdabcdabcdabcd'
+MAIL_PASS='abcdabcdabcdabcd'   # las 16 letras SIN espacios
 ```
 
 > Si se cierra Cloud Shell, las variables se pierden: volvé a pegar este bloque.
@@ -127,24 +127,25 @@ az containerapp env create -n env-spotify -g $RG -l $LOC
 Los horarios van en **UTC** (Argentina es UTC−3).
 
 ```bash
-SECRETS="spotify-id=$SPOTIFY_ID spotify-secret=$SPOTIFY_SECRET storage=$CONN mail-pass=$MAIL_PASS anthropic=$ANTHROPIC_KEY"
-ENVS="SPOTIFY_CLIENT_ID=secretref:spotify-id SPOTIFY_CLIENT_SECRET=secretref:spotify-secret \
-AZURE_STORAGE_CONNECTION_STRING=secretref:storage MAIL_FROM=$MAIL MAIL_APP_PASSWORD=secretref:mail-pass \
-ANTHROPIC_API_KEY=secretref:anthropic"
+SECRETS=("spotify-id=$SPOTIFY_ID" "spotify-secret=$SPOTIFY_SECRET" "storage=$CONN"
+         "mail-pass=$MAIL_PASS" "anthropic=$ANTHROPIC_KEY")
+ENVS=("SPOTIFY_CLIENT_ID=secretref:spotify-id" "SPOTIFY_CLIENT_SECRET=secretref:spotify-secret"
+      "AZURE_STORAGE_CONNECTION_STRING=secretref:storage" "MAIL_FROM=$MAIL"
+      "MAIL_APP_PASSWORD=secretref:mail-pass" "ANTHROPIC_API_KEY=secretref:anthropic")
 
 # Historial: cada 3 horas
 az containerapp job create -n job-historial -g $RG --environment env-spotify \
   --trigger-type Schedule --cron-expression "0 */3 * * *" \
   --replica-timeout 600 --replica-retry-limit 1 --parallelism 1 --replica-completion-count 1 \
   --image $IMG --cpu 0.5 --memory 1Gi --args historial \
-  --secrets $SECRETS --env-vars $ENVS
+  --secrets "${SECRETS[@]}" --env-vars "${ENVS[@]}"
 
 # Wrapped: domingos 14:30 UTC = 11:30 en Argentina
 az containerapp job create -n job-wrapped -g $RG --environment env-spotify \
   --trigger-type Schedule --cron-expression "30 14 * * 0" \
   --replica-timeout 1200 --replica-retry-limit 0 --parallelism 1 --replica-completion-count 1 \
   --image $IMG --cpu 1 --memory 2Gi --args wrapped \
-  --secrets $SECRETS --env-vars $ENVS
+  --secrets "${SECRETS[@]}" --env-vars "${ENVS[@]}"
 ```
 
 Para cambiar el día o la hora: `az containerapp job update -n job-wrapped -g $RG --cron-expression "MIN HORA * * DÍA"`
