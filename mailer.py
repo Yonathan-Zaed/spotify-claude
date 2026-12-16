@@ -1,4 +1,4 @@
-"""Manda mails desde tu Gmail (con una contraseña de aplicación)."""
+"""Sends email from your Gmail account (using an app password). Email content is in Spanish."""
 import html
 import os
 import smtplib
@@ -27,15 +27,15 @@ def send_mail(subject: str, text: str, html_body: str | None = None, attachments
 
 
 def wrapped_mail(info: dict) -> tuple[str, str, str]:
-    """Arma asunto, texto y HTML del mail semanal a partir del resumen del Wrapped."""
+    """Builds subject, plain text and HTML of the weekly email from the Wrapped summary."""
     e = html.escape
     ai = info.get("ai") or {}
-    titulo = ai.get("titulo") or "Tu Wrapped de la semana"
-    resumen = ai.get("resumen") or ""
-    subject = f"Tu Wrapped: {titulo}"
-    lines = [titulo, "", resumen, "",
-             f"Artista del mes: {info.get('artista') or '—'}",
-             f"Tema del mes: {info.get('tema') or '—'}"]
+    title = ai.get("title") or "Tu Wrapped de la semana"
+    summary = ai.get("summary") or ""
+    subject = f"Tu Wrapped: {title}"
+    lines = [title, "", summary, "",
+             f"Artista del mes: {info.get('artist') or '—'}",
+             f"Tema del mes: {info.get('track') or '—'}"]
     if info.get("playlist_url"):
         lines.append(f"Descubrimientos de Claude: {info['playlist_url']}")
     lines += ["", "El reporte completo va adjunto en PDF."]
@@ -46,11 +46,11 @@ def wrapped_mail(info: dict) -> tuple[str, str, str]:
     body = f"""<div style="background:#17122b;padding:28px 0;font-family:Segoe UI,Helvetica,Arial,sans-serif">
 <div style="max-width:560px;margin:auto;background:#221c3a;border-radius:20px;padding:28px;color:#f4f0ff">
 <p style="color:#a79fc9;margin:0 0 6px">Tu Wrapped de la semana</p>
-<h1 style="margin:0 0 12px;font-size:26px;line-height:1.15">{e(titulo)}</h1>
-<p style="color:#d9d2f2;font-size:16px;line-height:1.5;margin:0 0 20px">{e(resumen)}</p>
+<h1 style="margin:0 0 12px;font-size:26px;line-height:1.15">{e(title)}</h1>
+<p style="color:#d9d2f2;font-size:16px;line-height:1.5;margin:0 0 20px">{e(summary)}</p>
 <table style="width:100%;border-collapse:collapse;color:#f4f0ff;font-size:15px">
-<tr><td style="color:#a79fc9;padding:6px 0">Artista del mes</td><td style="text-align:right;font-weight:700">{e(info.get('artista') or '—')}</td></tr>
-<tr><td style="color:#a79fc9;padding:6px 0">Tema del mes</td><td style="text-align:right;font-weight:700">{e(info.get('tema') or '—')}</td></tr>
+<tr><td style="color:#a79fc9;padding:6px 0">Artista del mes</td><td style="text-align:right;font-weight:700">{e(info.get('artist') or '—')}</td></tr>
+<tr><td style="color:#a79fc9;padding:6px 0">Tema del mes</td><td style="text-align:right;font-weight:700">{e(info.get('track') or '—')}</td></tr>
 </table>
 {boton}
 <p style="color:#a79fc9;font-size:14px;margin:0">El reporte completo, con todos los gráficos, va adjunto en PDF.</p>

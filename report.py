@@ -1,4 +1,4 @@
-"""Arma el HTML del Wrapped: diseño + gráficos en SVG (sin librerías externas)."""
+"""Builds the Wrapped HTML: layout + SVG charts, no external libraries. User-facing text is in Spanish."""
 import html
 import math
 from datetime import date
@@ -6,11 +6,11 @@ from statistics import median
 
 e = html.escape
 
-# Paleta categórica validada para fondo oscuro (orden fijo, no se cicla)
-PALETA = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"]
-ACC = "#9887ef"          # color de una sola serie
+# Categorical palette validated for the dark background (fixed order, never cycled)
+PALETTE = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"]
+ACC = "#9887ef"          # single-series color
 SURFACE = "#221c3a"
-DIAS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
+WEEKDAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
 
 
 def _img(obj: dict, small: bool = False) -> str:
@@ -27,10 +27,10 @@ def _avatar(name: str, url: str, size: int = 44) -> str:
     return f"<span class='av av-empty' style='width:{size}px;height:{size}px'>{e(initials)}</span>"
 
 
-# ---------- Gráficos ----------
+# ---------- Charts ----------
 
 def bump_chart(rows: list) -> str:
-    """Cómo se movió tu top 8 del mes respecto de hace 6 meses y un año."""
+    """How this month's top 8 artists moved compared with 6 months and a year ago."""
     if not rows:
         return ""
     W, H, top_n = 660, 360, 10
@@ -44,25 +44,25 @@ def bump_chart(rows: list) -> str:
     for x, label in zip(xs, ["Hace un año", "Hace 6 meses", "Este mes"]):
         parts.append(f"<text x='{x}' y='14' class='axis' text-anchor='middle'>{label}</text>")
     for i, row in enumerate(rows):
-        c = PALETA[i % len(PALETA)]
-        rk = row["rangos"]
+        c = PALETTE[i % len(PALETTE)]
+        rk = row["ranks"]
         for j in range(2):
             dashed = "" if (rk[j] and rk[j] <= top_n and rk[j + 1] and rk[j + 1] <= top_n) else " stroke-dasharray='4 4'"
             parts.append(f"<line x1='{xs[j]}' y1='{y(rk[j])}' x2='{xs[j + 1]}' y2='{y(rk[j + 1])}' "
                          f"stroke='{c}' stroke-width='2.5' stroke-linecap='round'{dashed}/>")
         for j, per in enumerate(["hace un año", "hace 6 meses", "este mes"]):
-            tip = f"{row['artista']}: " + (f"#{rk[j]} {per}" if rk[j] else f"fuera del top 50 {per}")
+            tip = f"{row['artist']}: " + (f"#{rk[j]} {per}" if rk[j] else f"fuera del top 50 {per}")
             parts.append(f"<circle cx='{xs[j]}' cy='{y(rk[j])}' r='6' fill='{c}' stroke='{SURFACE}' "
                          f"stroke-width='2' data-tip='{e(tip)}'/>")
-        parts.append(f"<text x='{xs[2] + 14}' y='{y(rk[2]) + 4}' class='lbl'>{e(row['artista'][:24])}</text>")
+        parts.append(f"<text x='{xs[2] + 14}' y='{y(rk[2]) + 4}' class='lbl'>{e(row['artist'][:24])}</text>")
     return f"<svg viewBox='0 0 {W} {H}' class='chart bump' role='img' aria-label='Movimiento de tus artistas en el ranking'>{''.join(parts)}</svg>"
 
 
 def year_dots(items: list) -> str:
-    """Cada punto es un tema de tu top, ubicado en el año en que salió."""
+    """Each dot is a track from the top list, placed on its release year."""
     if not items:
         return "<p class='muted'>Sin datos de lanzamiento.</p>"
-    ys = [i["año"] for i in items]
+    ys = [i["year"] for i in items]
     y0, y1 = min(ys), max(ys)
     y0 = min(y0, y1 - 10)
     n = y1 - y0 + 1
@@ -71,8 +71,8 @@ def year_dots(items: list) -> str:
     r = max(3.0, min(7.0, colw / 2 - 1))
     step = 2 * r + 2
     by_year = {}
-    for it in sorted(items, key=lambda i: i["tema"]):
-        by_year.setdefault(it["año"], []).append(it)
+    for it in sorted(items, key=lambda i: i["track"]):
+        by_year.setdefault(it["year"], []).append(it)
     max_stack = max(len(v) for v in by_year.values())
     base = 20 + max_stack * step
     H = base + 34
@@ -89,12 +89,12 @@ def year_dots(items: list) -> str:
     for yr, its in by_year.items():
         for k, it in enumerate(its):
             parts.append(f"<circle cx='{cx(yr):.1f}' cy='{base - r - 2 - k * step:.1f}' r='{r:.1f}' fill='{ACC}' "
-                         f"data-tip='{e(it['tema'])} ({yr})'/>")
+                         f"data-tip='{e(it['track'])} ({yr})'/>")
     return f"<svg viewBox='0 0 {W} {H}' class='chart years' role='img' aria-label='Año de lanzamiento de tus temas'>{''.join(parts)}</svg>"
 
 
 def clock(hours: list) -> str:
-    """Reloj de 24 horas: cuanto más larga la barra, más escuchaste a esa hora."""
+    """24-hour clock: the longer the bar, the more you listened at that hour."""
     total = sum(hours)
     if not total:
         return "<p class='muted'>Todavía no hay historial.</p>"
@@ -117,24 +117,24 @@ def clock(hours: list) -> str:
     for h, (dx, dy) in {0: (0, -1), 6: (1, 0), 12: (0, 1), 18: (-1, 0)}.items():
         parts.append(f"<text x='{C + dx * (r1 + 14)}' y='{C + dy * (r1 + 14) + 4}' class='axis' "
                      f"text-anchor='middle'>{h:02d}h</text>")
-    pico = hours.index(top)
-    parts.append(f"<text x='{C}' y='{C - 2}' class='big-in' text-anchor='middle'>{pico:02d}h</text>"
+    peak = hours.index(top)
+    parts.append(f"<text x='{C}' y='{C - 2}' class='big-in' text-anchor='middle'>{peak:02d}h</text>"
                  f"<text x='{C}' y='{C + 16}' class='axis' text-anchor='middle'>hora pico</text>")
     return f"<svg viewBox='0 0 300 300' class='chart clock' role='img' aria-label='Reloj de escucha'>{''.join(parts)}</svg>"
 
 
-def weekday_bars(dias: list) -> str:
-    top = max(dias) or 1
+def weekday_bars(counts: list) -> str:
+    top = max(counts) or 1
     bars = "".join(
-        f"<div class='wd' data-tip='{DIAS[i]}: {v} temas'><i style='height:{max(3, 100 * v / top):.0f}%'></i>"
-        f"<small>{DIAS[i][:2]}</small></div>" for i, v in enumerate(dias))
+        f"<div class='wd' data-tip='{WEEKDAYS[i]}: {v} temas'><i style='height:{max(3, 100 * v / top):.0f}%'></i>"
+        f"<small>{WEEKDAYS[i][:2]}</small></div>" for i, v in enumerate(counts))
     return f"<div class='weekdays'>{bars}</div>"
 
 
-def radar(perfil: list) -> str:
-    if not perfil:
+def radar(profile: list) -> str:
+    if not profile:
         return ""
-    n, C, R = len(perfil), 160, 100
+    n, C, R = len(profile), 160, 100
     ang = lambda i: math.radians(-90 + i * 360 / n)
     pt = lambda i, v: (C + R * v / 100 * math.cos(ang(i)), C + R * v / 100 * math.sin(ang(i)))
     parts = []
@@ -144,21 +144,21 @@ def radar(perfil: list) -> str:
     for i in range(n):
         x, y = pt(i, 100)
         parts.append(f"<line x1='{C}' y1='{C}' x2='{x:.1f}' y2='{y:.1f}' class='grid'/>")
-    poly = " ".join(f"{x:.1f},{y:.1f}" for x, y in (pt(i, p["valor"]) for i, p in enumerate(perfil)))
+    poly = " ".join(f"{x:.1f},{y:.1f}" for x, y in (pt(i, p["score"]) for i, p in enumerate(profile)))
     parts.append(f"<polygon points='{poly}' fill='{ACC}' fill-opacity='.28' stroke='{ACC}' stroke-width='2' stroke-linejoin='round'/>")
-    for i, p in enumerate(perfil):
-        x, y = pt(i, p["valor"])
+    for i, p in enumerate(profile):
+        x, y = pt(i, p["score"])
         parts.append(f"<circle cx='{x:.1f}' cy='{y:.1f}' r='5' fill='{ACC}' stroke='{SURFACE}' stroke-width='2' "
-                     f"data-tip='{e(p['dimension'])}: {p['valor']}/100'/>")
+                     f"data-tip='{e(p['dimension'])}: {p['score']}/100'/>")
         lx, ly = pt(i, 126)
         anchor = "middle" if abs(lx - C) < 10 else ("start" if lx > C else "end")
         parts.append(f"<text x='{lx:.1f}' y='{ly + 4:.1f}' class='lbl' text-anchor='{anchor}'>{e(p['dimension'])} "
-                     f"<tspan class='axis'>{p['valor']}</tspan></text>")
+                     f"<tspan class='axis'>{p['score']}</tspan></text>")
     return f"<svg viewBox='-60 0 440 320' class='chart radar' role='img' aria-label='Perfil sonoro'>{''.join(parts)}</svg>"
 
 
 def donut(items: list) -> str:
-    items = [(k, v) for k, v in items if v > 0][:len(PALETA)]
+    items = [(k, v) for k, v in items if v > 0][:len(PALETTE)]
     total = sum(v for _, v in items)
     if not total:
         return ""
@@ -171,9 +171,9 @@ def donut(items: list) -> str:
         x0, y0 = C + R * math.cos(a0), C + R * math.sin(a0)
         x1, y1 = C + R * math.cos(a1), C + R * math.sin(a1)
         parts.append(f"<path d='M{x0:.2f},{y0:.2f} A{R},{R} 0 {large} 1 {x1:.2f},{y1:.2f}' fill='none' "
-                     f"stroke='{PALETA[i]}' stroke-width='{w}' data-tip='{e(k)}: {round(100 * v / total)}%'/>")
+                     f"stroke='{PALETTE[i]}' stroke-width='{w}' data-tip='{e(k)}: {round(100 * v / total)}%'/>")
         a += span
-    # separadores de 2px entre porciones
+    # 2px gaps between slices
     a = -90.0
     for _, v in items:
         rad = math.radians(a)
@@ -181,32 +181,32 @@ def donut(items: list) -> str:
                      f"x2='{C + (R + w / 2 + 1) * math.cos(rad):.1f}' y2='{C + (R + w / 2 + 1) * math.sin(rad):.1f}' "
                      f"stroke='{SURFACE}' stroke-width='3'/>")
         a += 360 * v / total
-    legend = "".join(f"<li><i style='background:{PALETA[i]}'></i><span>{e(k)}</span><b>{round(100 * v / total)}%</b></li>"
+    legend = "".join(f"<li><i style='background:{PALETTE[i]}'></i><span>{e(k)}</span><b>{round(100 * v / total)}%</b></li>"
                      for i, (k, v) in enumerate(items))
     return (f"<div class='donut'><svg viewBox='0 0 180 180' class='chart' role='img' aria-label='Géneros'>"
             f"{''.join(parts)}</svg><ul class='legend'>{legend}</ul></div>")
 
 
 def stacked_bar(items: list) -> str:
-    items = [(k, v) for k, v in items if v > 0][:len(PALETA)]
+    items = [(k, v) for k, v in items if v > 0][:len(PALETTE)]
     total = sum(v for _, v in items) or 1
-    segs = "".join(f"<i style='flex:{v};background:{PALETA[i]}' data-tip='{e(k)}: {round(100 * v / total)}%'></i>"
+    segs = "".join(f"<i style='flex:{v};background:{PALETTE[i]}' data-tip='{e(k)}: {round(100 * v / total)}%'></i>"
                    for i, (k, v) in enumerate(items))
-    legend = "".join(f"<li><i style='background:{PALETA[i]}'></i><span>{e(k)}</span><b>{round(100 * v / total)}%</b></li>"
+    legend = "".join(f"<li><i style='background:{PALETTE[i]}'></i><span>{e(k)}</span><b>{round(100 * v / total)}%</b></li>"
                      for i, (k, v) in enumerate(items))
     return f"<div class='stack'>{segs}</div><ul class='legend row'>{legend}</ul>"
 
 
-# ---------- Página ----------
+# ---------- Page ----------
 
 def render(data: dict, s: dict, ai, playlist_url, playlist_name: str) -> str:
     A, T = data["artists"], data["tracks"]
-    fotos = {}
+    photos = {}
     for p in A.values():
         for a in p:
-            fotos.setdefault(a["name"], (_img(a, small=True), _img(a)))
+            photos.setdefault(a["name"], (_img(a, small=True), _img(a)))
 
-    # Hero: artista y tema #1 del mes
+    # Hero: #1 artist and track of the month
     star = (A["short_term"] or A["medium_term"] or [{}])[0]
     star_name = star.get("name", "—")
     top_song = (T["short_term"] or T["medium_term"] or [None])[0]
@@ -218,79 +218,79 @@ def render(data: dict, s: dict, ai, playlist_url, playlist_name: str) -> str:
     hero_img = _img(star)
     hero_photo = f"<div class='duo'><img src='{e(hero_img)}' alt='{e(star_name)}'></div>" if hero_img else "<div class='duo'></div>"
 
-    lectura = ""
+    reading = ""
     if ai:
-        lectura = f"<section class='read'><h2>{e(ai['titulo'])}</h2><p>{e(ai['resumen'])}</p></section>"
+        reading = f"<section class='read'><h2>{e(ai['title'])}</h2><p>{e(ai['summary'])}</p></section>"
 
-    # Números
+    # Stat tiles
     tiles = []
-    if s["edad_mediana"] is not None:
-        viejo = s["mas_viejo"]
-        tiles.append(("años", s["edad_mediana"], "tiene en promedio tu música",
-                      f"El más viejo de tu top: {viejo['tema']} ({viejo['año']})" if viejo else ""))
-    tiles.append(("", s["variedad"], f"artistas distintos en tu top {s['temas_top']}",
+    if s["median_age"] is not None:
+        oldest = s["oldest"]
+        tiles.append(("años", s["median_age"], "tiene en promedio tu música",
+                      f"El más viejo de tu top: {oldest['track']} ({oldest['year']})" if oldest else ""))
+    tiles.append(("", s["variety"], f"artistas distintos en tu top {s['top_count']}",
                   "Cerca de 50 = escuchás muy variado"))
-    tiles.append(("%", s["concentracion"], "de tu top es de tus 5 artistas favoritos",
+    tiles.append(("%", s["concentration"], "de tu top es de tus 5 artistas favoritos",
                   "Cuánto dependés de tus favoritos"))
     tiles.append(("%", s["feats"], "de tus temas son colaboraciones", "Temas con más de un artista"))
     tiles_html = "".join(f"<div class='tile'><b>{v}<small>{u}</small></b><span>{e(t)}</span><em>{e(h)}</em></div>"
                          for u, v, t, h in tiles)
 
-    # Movimientos
+    # Movers
     def mover(m, up):
-        antes = f"#{m['antes']}" if m["antes"] else "fuera"
-        ahora = f"#{m['ahora']}" if m["ahora"] else "fuera"
+        before = f"#{m['before']}" if m["before"] else "fuera"
+        now = f"#{m['now']}" if m["now"] else "fuera"
         arrow = "▲" if up else "▼"
-        return (f"<li>{_avatar(m['artista'], fotos.get(m['artista'], ('', ''))[0], 36)}<span>{e(m['artista'])}</span>"
-                f"<b class='{'up' if up else 'down'}'>{arrow} {antes} → {ahora}</b></li>")
-    suben = "".join(mover(m, True) for m in s["suben"]) or "<li class='muted'>Nadie pegó un salto grande.</li>"
-    bajan = "".join(mover(m, False) for m in s["bajan"]) or "<li class='muted'>Tus favoritos siguen firmes.</li>"
+        return (f"<li>{_avatar(m['artist'], photos.get(m['artist'], ('', ''))[0], 36)}<span>{e(m['artist'])}</span>"
+                f"<b class='{'up' if up else 'down'}'>{arrow} {before} → {now}</b></li>")
+    rising = "".join(mover(m, True) for m in s["rising"]) or "<li class='muted'>Nadie pegó un salto grande.</li>"
+    falling = "".join(mover(m, False) for m in s["falling"]) or "<li class='muted'>Tus favoritos siguen firmes.</li>"
 
-    # Fieles / nuevos / olvidados
+    # Loyal / newcomers / forgotten
     def people(names, cap=6):
-        lis = "".join(f"<li>{_avatar(n, fotos.get(n, ('', ''))[0], 40)}<span>{e(n)}</span></li>" for n in names[:cap])
+        lis = "".join(f"<li>{_avatar(n, photos.get(n, ('', ''))[0], 40)}<span>{e(n)}</span></li>" for n in names[:cap])
         if len(names) > cap:
             lis += f"<li class='more' data-tip='{e(', '.join(names[cap:]))}'>+{len(names) - cap} más</li>"
         return lis or "<li class='muted'>Nadie por acá.</li>"
 
-    # Perfil (Claude)
+    # Profile (Claude)
     if ai:
-        generos = donut([(g["genero"], g["porcentaje"]) for g in ai["generos"]])
-        idiomas = stacked_bar([(i["idioma"], i["porcentaje"]) for i in ai["idiomas"]])
-        orden = {d: i for i, d in enumerate(["Energía", "Melancolía", "Bailable", "Nostalgia", "Romántico", "Explorador"])}
-        perfil = radar(sorted(ai["perfil"], key=lambda p: orden.get(p["dimension"], 9)))
-        firma = ai["tema_firma"]
-        perfil_html = f"""
+        genres = donut([(g["genre"], g["percent"]) for g in ai["genres"]])
+        languages = stacked_bar([(i["language"], i["percent"]) for i in ai["languages"]])
+        order = {d: i for i, d in enumerate(["Energía", "Melancolía", "Bailable", "Nostalgia", "Romántico", "Explorador"])}
+        profile = radar(sorted(ai["profile"], key=lambda p: order.get(p["dimension"], 9)))
+        sig = ai["signature_track"]
+        profile_html = f"""
 <section class="grid g3">
-  <div class="card"><h3>Perfil sonoro</h3><p class="note">Estimado por Claude a partir de tus temas</p>{perfil}</div>
-  <div class="card"><h3>Géneros</h3><p class="note">Estimados por Claude</p>{generos}
-    <h3 class="mt">Idiomas</h3>{idiomas}</div>
-  <div class="card firma"><h3>Tu tema firma</h3><p class="note">El que mejor te representa</p>
-    <b>{e(firma['tema'])}</b><span>{e(firma['artista'])}</span><p>{e(firma['por_que'])}</p></div>
+  <div class="card"><h3>Perfil sonoro</h3><p class="note">Estimado por Claude a partir de tus temas</p>{profile}</div>
+  <div class="card"><h3>Géneros</h3><p class="note">Estimados por Claude</p>{genres}
+    <h3 class="mt">Idiomas</h3>{languages}</div>
+  <div class="card signature"><h3>Tu tema firma</h3><p class="note">El que mejor te representa</p>
+    <b>{e(sig['track'])}</b><span>{e(sig['artist'])}</span><p>{e(sig['why'])}</p></div>
 </section>"""
-        obs = "".join(f"<li>{e(o)}</li>" for o in ai["observaciones"])
-        recs = "".join(f"<li><b>{e(r['tema'])}</b><span>{e(r['artista'])}</span><p>{e(r['por_que'])}</p></li>"
-                       for r in ai["recomendaciones"])
+        obs = "".join(f"<li>{e(o)}</li>" for o in ai["observations"])
+        recs = "".join(f"<li><b>{e(r['track'])}</b><span>{e(r['artist'])}</span><p>{e(r['why'])}</p></li>"
+                       for r in ai["recommendations"])
         link = (f"<a class='btn' href='{e(playlist_url)}' target='_blank' rel='noopener'>Abrir «{e(playlist_name)}» en Spotify</a>"
                 if playlist_url else "")
         claude_html = f"""
-<section class="card"><h3>Lo que dicen tus datos</h3><p class="note">La lectura de Claude</p><ul class="obs">{obs}</ul></section>
+<section class="card"><h3>Lo que dicen tus datos</h3><p class="note">La reading de Claude</p><ul class="obs">{obs}</ul></section>
 <section class="card"><div class="tabs-head"><div><h3>Para descubrir</h3>
   <p class="note">10 temas que no están en tus tops. Se suman a tu playlist acumulada.</p></div>{link}</div>
   <ol class="recs">{recs}</ol></section>"""
     else:
-        perfil_html = ("<section class='card'><p class='muted'>Corré <code>python wrapped.py</code> sin "
-                       "<code>--sin-claude</code> para ver tu perfil sonoro, géneros, idiomas y recomendaciones.</p></section>")
+        profile_html = ("<section class='card'><p class='muted'>Corré <code>python wrapped.py</code> sin "
+                       "<code>--no-claude</code> para ver tu perfil sonoro, géneros, idiomas y recomendaciones.</p></section>")
         claude_html = ""
 
-    # Reloj
-    rango = f"{s['reproducciones']} reproducciones" + (f", del {s['rango'][0]} al {s['rango'][1]}" if s["rango"] else "")
-    repetido = (f"<p class='fact'>El tema que más repetiste: <b>{e(s['repetido']['tema'])}</b> "
-                f"({s['repetido']['veces']} veces)</p>") if s["repetido"] else ""
-    poca = "<p class='note warn'>Todavía es poca data: el reloj se completa a medida que corrés el Wrapped en distintos días.</p>" \
-        if s["reproducciones"] < 300 else ""
+    # Listening clock
+    range_txt = f"{s['plays']} reproducciones" + (f", del {s['range'][0]} al {s['range'][1]}" if s["range"] else "")
+    repeated = (f"<p class='fact'>El tema que más repetiste: <b>{e(s['most_repeated']['track'])}</b> "
+                f"({s['most_repeated']['times']} veces)</p>") if s["most_repeated"] else ""
+    low_data = "<p class='note warn'>Todavía es poca data: el reloj se completa a medida que corrés el Wrapped en distintos días.</p>" \
+        if s["plays"] < 300 else ""
 
-    # Top temas con pestañas
+    # Top tracks with tabs
     tabs, panels = [], []
     for i, (p, label) in enumerate([("short_term", "Este mes"), ("medium_term", "6 meses"), ("long_term", "Un año")]):
         tabs.append(f"<button role='tab' aria-selected='{'true' if i == 0 else 'false'}' data-tab='{p}'>{label}</button>")
@@ -302,12 +302,12 @@ def render(data: dict, s: dict, ai, playlist_url, playlist_name: str) -> str:
     return f"""<!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Wrapped de {e(data['usuario'])} · {date.today():%d/%m/%Y}</title>
+<title>Wrapped de {e(data['user'])} · {date.today():%d/%m/%Y}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Figtree:wght@400;500;600&display=swap" rel="stylesheet">
 <style>{CSS}</style></head>
 <body><main>
-<header class="top"><span>Wrapped de {e(data['usuario'])}</span><span class="muted">{date.today():%d/%m/%Y}</span></header>
+<header class="top"><span>Wrapped de {e(data['user'])}</span><span class="muted">{date.today():%d/%m/%Y}</span></header>
 
 <section class="hero">
   {hero_photo}
@@ -317,7 +317,7 @@ def render(data: dict, s: dict, ai, playlist_url, playlist_name: str) -> str:
     {song_html}
   </div>
 </section>
-{lectura}
+{reading}
 
 <section class="tiles">{tiles_html}</section>
 
@@ -328,29 +328,29 @@ def render(data: dict, s: dict, ai, playlist_url, playlist_name: str) -> str:
 </section>
 
 <section class="grid g2">
-  <div class="card"><h3>En subida</h3><ul class="people">{suben}</ul></div>
-  <div class="card"><h3>En bajada</h3><ul class="people">{bajan}</ul></div>
+  <div class="card"><h3>En subida</h3><ul class="people">{rising}</ul></div>
+  <div class="card"><h3>En bajada</h3><ul class="people">{falling}</ul></div>
 </section>
 
-{perfil_html}
+{profile_html}
 
 <section class="card">
   <h3>Tu música en el tiempo</h3>
   <p class="note">Cada punto es un tema de tu top de los últimos 6 meses, en el año en que salió</p>
-  <div class="scroll" data-end>{year_dots(s['años'])}</div>
+  <div class="scroll" data-end>{year_dots(s['years'])}</div>
 </section>
 
 <section class="grid g3">
-  <div class="card"><h3>Fieles</h3><p class="note">En tu top del mes, del semestre y del año</p><ul class="people">{people(s['fieles'])}</ul></div>
-  <div class="card"><h3>Recién llegados</h3><p class="note">Aparecieron este mes</p><ul class="people">{people(s['nuevos'])}</ul></div>
-  <div class="card"><h3>Olvidados</h3><p class="note">Top del año que dejaste de escuchar</p><ul class="people">{people(s['olvidados'])}</ul></div>
+  <div class="card"><h3>Fieles</h3><p class="note">En tu top del mes, del semestre y del año</p><ul class="people">{people(s['loyal'])}</ul></div>
+  <div class="card"><h3>Recién llegados</h3><p class="note">Aparecieron este mes</p><ul class="people">{people(s['newcomers'])}</ul></div>
+  <div class="card"><h3>Olvidados</h3><p class="note">Top del año que dejaste de escuchar</p><ul class="people">{people(s['forgotten'])}</ul></div>
 </section>
 
 <section class="card">
   <h3>Cuándo escuchás</h3>
-  <p class="note">{e(rango)}</p>
-  <div class="when">{clock(s['horas'])}<div class="when-side"><h4>Por día de la semana</h4>{weekday_bars(s['dias'])}{repetido}</div></div>
-  {poca}
+  <p class="note">{e(range_txt)}</p>
+  <div class="when">{clock(s['hours'])}<div class="when-side"><h4>Por día de la semana</h4>{weekday_bars(s['weekdays'])}{repeated}</div></div>
+  {low_data}
 </section>
 
 {claude_html}
@@ -430,8 +430,8 @@ code{background:var(--raised);padding:1px 6px;border-radius:6px;font-size:14px}
 .legend span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.legend b{font-weight:600;color:var(--muted)}
 .legend.row{flex-direction:row;flex-wrap:wrap;gap:6px 16px;margin-top:10px}.legend.row span{flex:none}
 .stack{display:flex;gap:2px;height:14px;border-radius:7px;overflow:hidden}.stack i{display:block;min-width:4px}
-.firma b{display:block;font-family:'Bricolage Grotesque',sans-serif;font-size:30px;line-height:1.1;margin-top:6px}
-.firma span{color:var(--acc);font-weight:600}.firma p{color:#d9d2f2}
+.signature b{display:block;font-family:'Bricolage Grotesque',sans-serif;font-size:30px;line-height:1.1;margin-top:6px}
+.signature span{color:var(--acc);font-weight:600}.signature p{color:#d9d2f2}
 
 .when{display:grid;grid-template-columns:300px 1fr;gap:30px;align-items:center}
 .weekdays{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;height:150px}
@@ -467,7 +467,7 @@ padding:6px 10px;border-radius:8px;max-width:280px;box-shadow:0 6px 20px rgba(0,
  .tiles{grid-template-columns:1fr 1fr}.g2,.g3{grid-template-columns:1fr}
  .when{grid-template-columns:1fr}.tracks,.obs,.recs{grid-template-columns:1fr}.tile b{font-size:42px}
 }
-/* Para PDF/imagen: mostrar las 3 pestañas del top 10 y nada de animaciones */
+/* PDF/print: show all 3 top-10 tabs and no animations */
 @media print{
  body{-webkit-print-color-adjust:exact;print-color-adjust:exact}
  .tabs{display:none}[data-panel]{display:grid!important;margin-top:8px}

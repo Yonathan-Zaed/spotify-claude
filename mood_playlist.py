@@ -1,9 +1,9 @@
-"""Playlists por mood: describís lo que querés escuchar y Claude arma la playlist.
+"""Mood playlists: describe what you want to listen to and Claude builds the playlist.
 
-Ejemplos:
+Examples:
   python mood_playlist.py "tarde de lluvia, tranquilo pero no triste"
   python mood_playlist.py "para escalar, energía alta" -n 30
-  python mood_playlist.py "rock nacional de los 80" --sin-gusto --dry-run
+  python mood_playlist.py "rock nacional de los 80" --no-taste --dry-run
 """
 import argparse
 
@@ -13,58 +13,58 @@ from common import (ask_claude_json, create_playlist, find_track, fmt_track,
 SCHEMA = {
     "type": "object",
     "properties": {
-        "nombre": {"type": "string", "description": "Nombre corto y creativo para la playlist"},
-        "descripcion": {"type": "string", "description": "Una o dos frases"},
-        "temas": {
+        "name": {"type": "string", "description": "Short, creative playlist name"},
+        "description": {"type": "string", "description": "One or two sentences"},
+        "tracks": {
             "type": "array",
             "items": {
                 "type": "object",
                 "properties": {
-                    "artista": {"type": "string"},
-                    "titulo": {"type": "string"},
+                    "artist": {"type": "string"},
+                    "title": {"type": "string"},
                 },
-                "required": ["artista", "titulo"],
+                "required": ["artist", "title"],
             },
         },
     },
-    "required": ["nombre", "descripcion", "temas"],
+    "required": ["name", "description", "tracks"],
 }
 
 SYSTEM = (
-    "Sos un curador musical. Armás playlists con temas que existen de verdad "
-    "(artista y título exactos, tal como aparecen en Spotify). El pedido puede ser un mood, "
-    "una actividad, una época, un género, una persona, una película o cualquier tema: "
-    "interpretalo con lo que sabés. Cuidás el orden: que la playlist tenga una curva "
-    "y no repita artistas seguidos."
+    "You are a music curator. You build playlists with tracks that really exist "
+    "(exact artist and title, as they appear on Spotify). The request can be a mood, "
+    "an activity, an era, a genre, a person, a movie or any topic: interpret it with what you know. "
+    "Take care of the order: give the playlist an arc and don't put the same artist back to back. "
+    "Write the playlist name and description in Rioplatense Spanish."
 )
 
 
-def build(mood: str, n: int = 25, use_taste: bool = True, dry_run: bool = False):
+def build(request: str, n: int = 25, use_taste: bool = True, dry_run: bool = False):
+    """Returns (claude_answer, track_uris, playlist_url or None)."""
     sp, claude = get_spotify(), get_claude()
 
-    contexto = ""
+    context = ""
     if use_taste:
-        contexto = ("Este es el gusto del usuario. Usalo como punto de partida, "
-                    "pero mezclá temas conocidos con descubrimientos (~60/40). Si el pedido es "
-                    "sobre un tema concreto, el pedido manda por sobre su gusto:\n\n"
-                    + taste_profile(sp) + "\n\n")
+        context = ("This is the user's taste. Use it as a starting point, but mix familiar "
+                   "tracks with discoveries (~60/40). If the request is about a specific topic, "
+                   "the request wins over their taste:\n\n" + taste_profile(sp) + "\n\n")
 
-    # Pedimos de más porque algunos temas no se van a encontrar en Spotify
-    pedido = n + 10
-    print(f"Pidiéndole a Claude {pedido} temas para: «{mood}»...")
+    # Ask for extra tracks because some won't be found on Spotify
+    asked = n + 10
+    print(f"Pidiéndole a Claude {asked} temas para: «{request}»...")
     res = ask_claude_json(
         claude, SYSTEM,
-        f"{contexto}Armá una playlist de {pedido} temas para este pedido: {mood}",
-        SCHEMA, tool_name="playlist",
+        f"{context}Build a playlist of {asked} tracks for this request: {request}",
+        SCHEMA, label="playlist",
     )
 
-    uris, seen, faltantes = [], set(), []
-    for t in res["temas"]:
+    uris, seen, missing = [], set(), []
+    for t in res["tracks"]:
         if len(uris) >= n:
             break
-        track = find_track(sp, t["artista"], t["titulo"])
+        track = find_track(sp, t["artist"], t["title"])
         if not track:
-            faltantes.append(f"{t['artista']} - {t['titulo']}")
+            missing.append(f"{t['artist']} - {t['title']}")
             continue
         if track["uri"] in seen:
             continue
@@ -72,25 +72,26 @@ def build(mood: str, n: int = 25, use_taste: bool = True, dry_run: bool = False)
         uris.append(track["uri"])
         print(f"  ✓ {fmt_track(track)}")
 
-    if faltantes:
-        print(f"\nNo encontrados ({len(faltantes)}): " + "; ".join(faltantes))
+    if missing:
+        print(f"\nNo encontrados ({len(missing)}): " + "; ".join(missing))
 
-    print(f"\n{res['nombre']} — {len(uris)} temas\n{res['descripcion']}")
+    print(f"\n{res['name']} — {len(uris)} temas\n{res['description']}")
     if dry_run or not uris:
         print("(dry run: no se creó la playlist)" if dry_run else "No hay temas para crear la playlist.")
         return res, uris, None
 
-    pl = create_playlist(sp, res["nombre"], f"{res['descripcion']} · Hecha con Claude", uris)
+    pl = create_playlist(sp, res["name"], f"{res['description']} · Hecha con Claude", uris)
     url = pl["external_urls"]["spotify"]
     print(f"\nPlaylist creada: {url}")
     return res, uris, url
 
 
 if __name__ == "__main__":
-    p = argparse.ArgumentParser(description="Playlist por mood con Claude + Spotify")
-    p.add_argument("mood", help="Qué querés escuchar, en tus palabras")
-    p.add_argument("-n", type=int, default=25, help="Cantidad de temas (default 25)")
-    p.add_argument("--sin-gusto", action="store_true", help="No usar tu historial como referencia")
-    p.add_argument("--dry-run", action="store_true", help="Mostrar los temas sin crear la playlist")
+    p = argparse.ArgumentParser(description="Mood playlist with Claude + Spotify")
+    p.add_argument("request", help="What you want to listen to, in your own words")
+    p.add_argument("-n", type=int, default=25, help="Number of tracks (default 25)")
+    p.add_argument("--no-taste", "--sin-gusto", dest="no_taste", action="store_true",
+                   help="Don't use your listening history as a reference")
+    p.add_argument("--dry-run", action="store_true", help="Show the tracks without creating the playlist")
     a = p.parse_args()
-    build(a.mood, a.n, use_taste=not a.sin_gusto, dry_run=a.dry_run)
+    build(a.request, a.n, use_taste=not a.no_taste, dry_run=a.dry_run)

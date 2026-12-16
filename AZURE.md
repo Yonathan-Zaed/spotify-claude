@@ -1,98 +1,101 @@
-# Wrapped automático en Azure
+# Automated Wrapped on Azure
 
-Qué vas a tener al terminar:
+What you get:
 
-- **Cada 3 horas:** se guardan tus últimas reproducciones en el historial (no usa Claude, es gratis).
-- **Todos los domingos a las 11:30 (hora argentina):** se genera el Wrapped, se convierte a PDF y te llega por mail.
-- **Si algo falla:** te llega un mail avisando. Spotify hace vencer los permisos cada 6 meses; cuando pase, te llega un mail con los pasos para renovarlos.
+- **Every 3 hours:** your latest plays are appended to the listening history (no Claude, free).
+- **Every Monday at 10:00 (Argentina time):** the Wrapped is generated, converted to PDF and emailed to you.
+- **If something fails:** you get an email. Spotify expires app permissions every 6 months; when that happens you get an email with the steps to renew them.
 
 ```
-GitHub (tu código) ──Actions──▶ imagen Docker (ghcr.io)
-                                      │
-Azure Container Apps Jobs ◀───────────┘
-  ├─ job-historial  (cada 3 h)  ─┐
-  └─ job-wrapped    (domingos)  ─┼──▶ Blob Storage: token, historial, consumo
-                                 └──▶ Gmail ──▶ tu mail con el PDF
+GitHub (code) ──Actions──▶ Docker image (ghcr.io)
+                                 │
+Azure Container Apps Jobs ◀──────┘
+  ├─ job-history  (every 3 h)  ─┐
+  └─ job-wrapped  (weekly)     ─┼──▶ Blob Storage: token, history, usage
+                                └──▶ Gmail SMTP ──▶ email with the PDF
 ```
+
+Estimated cost: the jobs fit in the Container Apps monthly free grant, the GitHub Container Registry
+is free for public images, Blob Storage costs cents, and Claude is ~US$0.30/month for 4 Wrapped reports.
 
 ---
 
-## Paso 0 · Probalo primero en tu compu
+## Step 0 · Test locally first
 
-Así te asegurás de que el PDF y el mail funcionan antes de tocar Azure.
+Make sure the PDF and the email work before touching Azure.
 
-1. **Contraseña de aplicación de Gmail.** Necesitás tener la verificación en dos pasos activada.
-   Entrá a <https://myaccount.google.com/apppasswords>, creá una llamada `Spotify Claude` y copiá las 16 letras.
-2. Agregá esto a tu `.env`:
+1. **Gmail app password.** Requires 2-Step Verification.
+   Go to <https://myaccount.google.com/apppasswords>, create one called `Spotify Claude` and copy the 16 letters.
+2. Add to your `.env`:
    ```
-   MAIL_FROM=tumail@gmail.com
+   MAIL_FROM=you@gmail.com
    MAIL_APP_PASSWORD=abcdabcdabcdabcd
    ```
-3. Con el `.venv` activado:
+3. With the `.venv` activated:
    ```
    pip install -r requirements-cloud.txt
    playwright install chromium
    python job.py wrapped
    ```
-   Te tiene que llegar el mail con el PDF adjunto.
+   You should receive the email with the PDF attached.
 
 ---
 
-## Paso 1 · Token de Spotify para Azure
+## Step 1 · Spotify token for Azure
 
-Hacé un login aparte para la nube, así no se pisa con el de tu compu:
+Log in separately for the cloud so it doesn't clash with your local token:
 
 ```
-python common.py --archivo token_azure.json
+python common.py --file token_azure.json
 ```
 
-Queda el archivo `token_azure.json` en la carpeta. **No lo compartas ni lo subas a GitHub**: el `.gitignore` ya lo excluye.
+This creates `token_azure.json`. **Never share it or commit it** (`.gitignore` already excludes it).
 
 ---
 
-## Paso 2 · Subir el código a GitHub
+## Step 2 · Push the code to GitHub
 
-1. Creá un repositorio **público** en <https://github.com/new> llamado `spotify-claude`, sin README.
-2. En la carpeta del proyecto:
+1. Create a **public** repository at <https://github.com/new> named `spotify-claude`, without a README.
+2. In the project folder:
    ```
    git init
    git add .
-   git commit -m "Spotify + Claude"
+   git commit -m "Initial commit"
    git branch -M main
-   git remote add origin https://github.com/TU_USUARIO/spotify-claude.git
+   git remote add origin https://github.com/YOUR_USER/spotify-claude.git
    git push -u origin main
    ```
-   Antes del commit, corré `git status` y fijate que **no** aparezcan `.env`, `.spotify_cache` ni `token_azure.json`.
-3. En GitHub, pestaña **Actions**: se arma la imagen Docker sola, en unos 3 minutos.
-4. Cuando termine, andá a tu perfil → **Packages** → `spotify-claude` → **Package settings** → **Change visibility** → **Public**.
-   La imagen solo tiene el código, sin claves.
+   Before committing, run `git status` and check that `.env`, `.spotify_cache` and `token_azure.json` are **not** listed.
+3. On GitHub, **Actions** tab: the Docker image builds automatically (~4 minutes).
+4. Then go to your profile → **Packages** → `spotify-claude` → **Package settings** → **Change visibility** → **Public**.
+   The image only contains code, no secrets.
 
 ---
 
-## Paso 3 · Crear todo en Azure
+## Step 3 · Create the Azure resources
 
-Abrí **Cloud Shell** desde el portal de Azure (el ícono `>_` de arriba) y elegí **Bash**.
+Open **Cloud Shell** from the Azure portal (the `>_` icon) and choose **Bash**.
 
 ### 3.1 · Variables
 
-Completá lo que está en mayúsculas y pegalo:
+Fill in the uppercase values and paste:
 
 ```bash
 RG=rg-spotify-claude
 LOC=brazilsouth
 ST=stspotify$RANDOM
-IMG=ghcr.io/tu-usuario-de-github/spotify-claude:latest   # en minúsculas
+IMG=ghcr.io/your-github-user/spotify-claude:latest   # lowercase
 
-SPOTIFY_ID='TU_CLIENT_ID'
-SPOTIFY_SECRET='TU_CLIENT_SECRET'
+SPOTIFY_ID='YOUR_CLIENT_ID'
+SPOTIFY_SECRET='YOUR_CLIENT_SECRET'
 ANTHROPIC_KEY='sk-ant-...'
-MAIL='tumail@gmail.com'
-MAIL_PASS='abcdabcdabcdabcd'   # las 16 letras SIN espacios
+MAIL='you@gmail.com'
+MAIL_PASS='abcdabcdabcdabcd'   # the 16 letters WITHOUT spaces
 ```
 
-> Si se cierra Cloud Shell, las variables se pierden: volvé a pegar este bloque.
+> Cloud Shell variables are lost when the session closes: paste this block again if needed.
 
-### 3.2 · Grupo de recursos y almacenamiento
+### 3.2 · Resource group and storage
 
 ```bash
 az provider register -n Microsoft.App --wait
@@ -103,28 +106,28 @@ az group create -n $RG -l $LOC
 az storage account create -n $ST -g $RG -l $LOC --sku Standard_LRS \
   --min-tls-version TLS1_2 --allow-blob-public-access false
 CONN=$(az storage account show-connection-string -n $ST -g $RG -o tsv)
-az storage container create -n datos --connection-string "$CONN"
+az storage container create -n data --connection-string "$CONN"
 ```
 
-### 3.3 · Subir el token de Spotify
+### 3.3 · Upload the Spotify token
 
-En Cloud Shell: **Manage files → Upload** → elegí `token_azure.json`. Después:
+In Cloud Shell: **Manage files → Upload** → choose `token_azure.json`. Then:
 
 ```bash
-az storage blob upload --container-name datos --name .spotify_cache \
+az storage blob upload --container-name data --name .spotify_cache \
   --file token_azure.json --connection-string "$CONN" --overwrite
 rm token_azure.json
 ```
 
-### 3.4 · Entorno de Container Apps
+### 3.4 · Container Apps environment
 
 ```bash
 az containerapp env create -n env-spotify -g $RG -l $LOC
 ```
 
-### 3.5 · Las dos tareas programadas
+### 3.5 · The two scheduled jobs
 
-Los horarios van en **UTC** (Argentina es UTC−3).
+Schedules are in **UTC** (Argentina is UTC−3, no daylight saving).
 
 ```bash
 SECRETS=("spotify-id=$SPOTIFY_ID" "spotify-secret=$SPOTIFY_SECRET" "storage=$CONN"
@@ -133,49 +136,43 @@ ENVS=("SPOTIFY_CLIENT_ID=secretref:spotify-id" "SPOTIFY_CLIENT_SECRET=secretref:
       "AZURE_STORAGE_CONNECTION_STRING=secretref:storage" "MAIL_FROM=$MAIL"
       "MAIL_APP_PASSWORD=secretref:mail-pass" "ANTHROPIC_API_KEY=secretref:anthropic")
 
-# Historial: cada 3 horas
-az containerapp job create -n job-historial -g $RG --environment env-spotify \
+# History: every 3 hours
+az containerapp job create -n job-history -g $RG --environment env-spotify \
   --trigger-type Schedule --cron-expression "0 */3 * * *" \
   --replica-timeout 600 --replica-retry-limit 1 --parallelism 1 --replica-completion-count 1 \
-  --image $IMG --cpu 0.5 --memory 1Gi --args historial \
+  --image $IMG --cpu 0.5 --memory 1Gi --args history \
   --secrets "${SECRETS[@]}" --env-vars "${ENVS[@]}"
 
-# Wrapped: domingos 14:30 UTC = 11:30 en Argentina
+# Wrapped: Mondays 13:00 UTC = 10:00 in Argentina
 az containerapp job create -n job-wrapped -g $RG --environment env-spotify \
-  --trigger-type Schedule --cron-expression "30 14 * * 0" \
+  --trigger-type Schedule --cron-expression "0 13 * * 1" \
   --replica-timeout 1200 --replica-retry-limit 0 --parallelism 1 --replica-completion-count 1 \
   --image $IMG --cpu 1 --memory 2Gi --args wrapped \
   --secrets "${SECRETS[@]}" --env-vars "${ENVS[@]}"
 ```
 
-Para cambiar el día o la hora: `az containerapp job update -n job-wrapped -g $RG --cron-expression "MIN HORA * * DÍA"`
-(día: 0 = domingo, 1 = lunes, …).
+To change the day or time: `az containerapp job update -n job-wrapped -g $RG --cron-expression "MIN HOUR * * DAY"`
+(day: 0 = Sunday, 1 = Monday, …).
 
 ---
 
-## Paso 4 · Probar sin esperar al domingo
+## Step 4 · Test without waiting
 
 ```bash
 az containerapp job start -n job-wrapped -g $RG
 ```
 
-En unos minutos te llega el mail. Para ver qué pasó: portal → **job-wrapped** → **Execution history** → **Console logs**.
+The email arrives in a few minutes. To see what happened: portal → **job-wrapped** → **Execution history** → **Console logs**.
 
 ---
 
-## Mantenimiento
+## Maintenance
 
-| Situación | Qué hacer |
+| Situation | What to do |
 |---|---|
-| Cambiaste el código | `git push`. Cuando termine Actions: `az containerapp job update -n job-wrapped -g $RG --image $IMG` (y lo mismo con `job-historial`) |
-| Te llegó el mail de "volver a autorizar Spotify" (cada ~6 meses) | Repetí el Paso 1 y el 3.3 |
-| Cambiaste la API key de Claude | `az containerapp job secret set -n job-wrapped -g $RG --secrets anthropic=NUEVA_KEY` |
-| Querés ver cuánto gastaste en Claude | Bajá `uso.csv` del contenedor `datos` desde el portal |
-| Querés pausarlo | `az containerapp job delete -n job-wrapped -g $RG` (para volver, repetí el bloque 3.5) |
-| Querés borrar todo | `az group delete -n $RG` |
-
-## Próximo nivel (para el CV)
-
-- Pasar los secretos a **Azure Key Vault** con una identidad administrada, en vez de guardarlos en el job.
-- Una **alerta de Azure Monitor** si falla una ejecución.
-- La **versión web** en App Service con autenticación integrada, para usar el creador de playlists desde el celu.
+| You changed the code | `git push`. When Actions finishes: `az containerapp job update -n job-wrapped -g $RG --image $IMG` (same for `job-history`) |
+| You got the "re-authorize Spotify" email (~every 6 months) | Repeat Step 1 and 3.3 |
+| You rotated the Claude API key | `az containerapp job secret set -n job-wrapped -g $RG --secrets anthropic=NEW_KEY` |
+| You want to see your Claude spend | Download `usage.csv` from the `data` container in the portal |
+| You want to pause it | `az containerapp job delete -n job-wrapped -g $RG` (recreate it with block 3.5) |
+| You want to delete everything | `az group delete -n $RG` |

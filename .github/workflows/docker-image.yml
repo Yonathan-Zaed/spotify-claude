@@ -1,5 +1,5 @@
-# Cada vez que subís cambios a GitHub, arma la imagen Docker y la publica en GitHub Container Registry.
-name: Imagen Docker
+# On every push to main, builds the Docker image and publishes it to GitHub Container Registry.
+name: Docker image
 
 on:
   push:
@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Nombre de la imagen en minúsculas
+      - name: Lowercase image name
         run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
       - uses: docker/login-action@v3
         with:

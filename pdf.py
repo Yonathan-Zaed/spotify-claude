@@ -1,7 +1,7 @@
-"""Convierte el HTML del Wrapped en un PDF que se ve igual que en el navegador.
+"""Turns the Wrapped HTML into a PDF that looks exactly like it does in the browser.
 
-Usa Chromium (vía Playwright) y arma una sola página larga, del ancho de una pantalla
-de compu, para que no se corte ningún gráfico entre páginas.
+Uses Chromium (via Playwright) and renders one long page at desktop width, so no chart
+gets split across pages.
 """
 from pathlib import Path
 
@@ -18,12 +18,12 @@ def html_to_pdf(html_path: Path, pdf_path: Path | None = None) -> Path:
         page.emulate_media(media="print", reduced_motion="reduce")
         page.goto(html_path.resolve().as_uri(), wait_until="networkidle", timeout=60_000)
         page.evaluate("document.fonts.ready")
-        # Cargar todas las fotos de Spotify (las de abajo están en "lazy" y no cargarían solas)
+        # Load every Spotify image (the ones further down are lazy-loaded and would never load)
         page.evaluate("document.querySelectorAll('img[loading=lazy]').forEach(i => i.loading = 'eager')")
         try:
             page.wait_for_function("[...document.images].every(i => i.complete)", timeout=30_000)
         except Exception:
-            print("Aviso: algunas fotos no cargaron a tiempo; el PDF sale igual.")
+            print("Warning: some images did not load in time; generating the PDF anyway.")
         height = page.evaluate("Math.ceil(document.documentElement.scrollHeight)")
         page.pdf(path=str(pdf_path), width=f"{WIDTH}px", height=f"{height + 2}px",
                  print_background=True, margin={"top": "0", "right": "0", "bottom": "0", "left": "0"})

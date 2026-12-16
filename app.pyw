@@ -1,17 +1,16 @@
-"""App de escritorio: dos botones para correr el Wrapped y el creador de playlists sin terminal.
+"""Desktop app: two buttons to run the Wrapped and the playlist builder without a terminal.
 
-Se abre con doble clic en el acceso directo (lo crea `python crear_acceso_directo.py`).
+Open it by double-clicking the shortcut (created by `python create_shortcut.py`).
 """
 import contextlib
 import queue
-import sys
 import threading
 import traceback
 import tkinter as tk
 import webbrowser
 from tkinter import messagebox
 
-# Nitidez en pantallas con zoom de Windows
+# Sharp rendering on Windows displays with scaling
 try:
     import ctypes
     ctypes.windll.shcore.SetProcessDpiAwareness(1)
@@ -23,7 +22,7 @@ FONT = "Segoe UI"
 
 
 class QueueWriter:
-    """Manda lo que los scripts imprimen a la ventana en vez de a una terminal."""
+    """Sends whatever the scripts print to the window instead of a terminal."""
 
     def __init__(self, q):
         self.q = q
@@ -122,7 +121,7 @@ class App(tk.Tk):
         self.btn_playlist.configure(state=state)
         self.status.configure(text=msg)
 
-    # ---------- Tareas ----------
+    # ---------- Tasks ----------
     def _run(self, label, fn, on_done=None):
         if self.busy:
             return
@@ -137,7 +136,7 @@ class App(tk.Tk):
                 self.after(0, lambda: self._finish("Listo.", on_done, result))
             except Exception as ex:
                 self.q.put(traceback.format_exc())
-                self.after(0, lambda: self._fail(ex))
+                self.after(0, lambda err=ex: self._fail(err))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -162,17 +161,17 @@ class App(tk.Tk):
             return
         PlaylistDialog(self, self.run_playlist)
 
-    def run_playlist(self, pedido, n, use_taste):
+    def run_playlist(self, request, n, use_taste):
         import mood_playlist
 
         def opened(result):
             url = result[2] if result else None
             if url:
-                self._write(f"\nAbriendo la playlist en Spotify...\n")
+                self._write("\nAbriendo la playlist en Spotify...\n")
                 webbrowser.open(url)
 
-        self._run(f"Creando playlist: «{pedido[:60]}»",
-                  lambda: mood_playlist.build(pedido, n, use_taste=use_taste), opened)
+        self._run(f"Creando playlist: «{request[:60]}»",
+                  lambda: mood_playlist.build(request, n, use_taste=use_taste), opened)
 
 
 class PlaylistDialog(tk.Toplevel):
@@ -195,13 +194,13 @@ class PlaylistDialog(tk.Toplevel):
         self.text.pack(fill="x")
         self.text.focus_set()
 
-        ej = tk.Frame(self, bg=BG)
-        ej.pack(fill="x", pady=(8, 12))
-        for ejemplo in ["tarde de lluvia, tranquilo pero no triste", "para escalar, energía alta",
+        examples = tk.Frame(self, bg=BG)
+        examples.pack(fill="x", pady=(8, 12))
+        for example in ["tarde de lluvia, tranquilo pero no triste", "para escalar, energía alta",
                         "rock nacional de los 80"]:
-            l = tk.Label(ej, text=ejemplo, bg=RAISED, fg=TEXT, font=(FONT, 9), padx=8, pady=3, cursor="hand2")
+            l = tk.Label(examples, text=example, bg=RAISED, fg=TEXT, font=(FONT, 9), padx=8, pady=3, cursor="hand2")
             l.pack(side="left", padx=(0, 6))
-            l.bind("<Button-1>", lambda _e, t=ejemplo: (self.text.delete("1.0", "end"), self.text.insert("1.0", t)))
+            l.bind("<Button-1>", lambda _e, t=example: (self.text.delete("1.0", "end"), self.text.insert("1.0", t)))
 
         opts = tk.Frame(self, bg=BG)
         opts.pack(fill="x")
@@ -226,8 +225,8 @@ class PlaylistDialog(tk.Toplevel):
         self.bind("<Escape>", lambda _e: self.destroy())
 
     def submit(self):
-        pedido = self.text.get("1.0", "end").strip()
-        if not pedido:
+        request = self.text.get("1.0", "end").strip()
+        if not request:
             self.text.focus_set()
             return
         try:
@@ -235,7 +234,7 @@ class PlaylistDialog(tk.Toplevel):
         except ValueError:
             n = 25
         self.destroy()
-        self.on_submit(pedido, n, self.taste.get())
+        self.on_submit(request, n, self.taste.get())
 
 
 if __name__ == "__main__":

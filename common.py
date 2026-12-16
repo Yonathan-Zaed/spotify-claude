@@ -1,9 +1,9 @@
-"""Piezas compartidas: conexión a Spotify, conexión a Claude y helpers.
+"""Shared building blocks: Spotify and Claude clients, playlists and local state.
 
-Correr `python common.py` una vez para loguearte en Spotify (abre el navegador
-y guarda el token en .spotify_cache).
+Run `python common.py` once to log in to Spotify (opens the browser and saves the
+token to .spotify_cache).
 
-    python common.py --archivo token_azure.json   -> token aparte para subir a Azure
+    python common.py --file token_azure.json   -> separate token to upload to Azure
 """
 import json
 import os
@@ -19,14 +19,27 @@ from spotipy.oauth2 import SpotifyOauthError, SpotifyOAuth
 
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
-# Dónde se guardan los datos (token, historial, estado, consumo). En Azure apunta a una carpeta temporal.
+# Where data lives (token, history, state, usage). In Azure it points to a temp folder.
 DATA_DIR = Path(os.getenv("DATA_DIR", BASE_DIR))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
+# Data files were renamed from Spanish to English; old copies are migrated on first use.
+LEGACY_FILES = {"uso.csv": "usage.csv", ".estado.json": ".state.json", "historial.json": "history.json"}
+
+
+def migrate_legacy_files():
+    for old, new in LEGACY_FILES.items():
+        if (DATA_DIR / old).exists() and not (DATA_DIR / new).exists():
+            (DATA_DIR / old).rename(DATA_DIR / new)
+
+
+migrate_legacy_files()
+
 CLAUDE_MODEL = os.getenv("CLAUDE_MODEL", "claude-sonnet-5-5")
-USAGE_FILE = DATA_DIR / "uso.csv"
-# US$ por millón de tokens (entrada, salida). El razonamiento del modelo se cobra como salida.
-PRECIOS = {"claude-sonnet-5-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50), "claude-opus-5-5": (4.0, 20.0)}
+USAGE_FILE = DATA_DIR / "usage.csv"
+STATE_FILE = DATA_DIR / ".state.json"
+# USD per million tokens (input, output). The model's reasoning is billed as output.
+PRICES = {"claude-sonnet-5-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50), "claude-opus-5-5": (4.0, 20.0)}
 
 SCOPES = " ".join([
     "user-top-read",
@@ -42,24 +55,24 @@ SCOPES = " ".join([
 ])
 
 
-# ---------- Conexiones ----------
+# ---------- Clients ----------
 
 class SpotifyAuthNeeded(Exception):
-    """El token de Spotify no existe o venció (Spotify los hace vencer a los 6 meses)."""
+    """The Spotify token is missing or expired (Spotify expires them after 6 months)."""
 
 
 def get_spotify(headless: bool = False, cache_file: str = ".spotify_cache") -> spotipy.Spotify:
     auth = SpotifyOAuth(
         client_id=os.environ["SPOTIFY_CLIENT_ID"],
         client_secret=os.environ["SPOTIFY_CLIENT_SECRET"],
-        # Spotify ya no acepta "localhost": tiene que ser 127.0.0.1
+        # Spotify no longer accepts "localhost": it has to be 127.0.0.1
         redirect_uri=os.getenv("SPOTIFY_REDIRECT_URI", "http://127.0.0.1:8888/callback"),
         scope=SCOPES,
         cache_path=str(DATA_DIR / cache_file),
         open_browser=not headless,
     )
     if headless:
-        # En la nube no hay navegador: si el token no sirve, avisamos en vez de quedarnos esperando
+        # No browser in the cloud: fail with a clear error instead of waiting for a login
         try:
             token = auth.validate_token(auth.cache_handler.get_cached_token())
         except SpotifyOauthError as ex:
@@ -70,17 +83,17 @@ def get_spotify(headless: bool = False, cache_file: str = ".spotify_cache") -> s
 
 
 def get_claude() -> anthropic.Anthropic:
-    return anthropic.Anthropic()  # lee ANTHROPIC_API_KEY del entorno
+    return anthropic.Anthropic()  # reads ANTHROPIC_API_KEY from the environment
 
 
 def ask_claude_json(claude, system: str, prompt: str, schema: dict,
-                    tool_name: str = "responder", max_tokens: int = 16000) -> dict:
-    """Le pide a Claude una respuesta en JSON que cumple el schema (structured outputs).
+                    label: str = "claude", max_tokens: int = 16000) -> dict:
+    """Asks Claude for a JSON answer that matches `schema` (structured outputs).
 
-    max_tokens es alto porque el modelo puede "pensar" antes de responder y ese
-    razonamiento también cuenta: si se queda corto, el JSON sale cortado.
+    max_tokens is high because the model may reason before answering and that
+    counts too: if it runs out, the JSON comes back truncated (then we retry).
     """
-    for intento in range(2):
+    for _ in range(2):
         msg = claude.messages.create(
             model=CLAUDE_MODEL,
             max_tokens=max_tokens,
@@ -88,7 +101,7 @@ def ask_claude_json(claude, system: str, prompt: str, schema: dict,
             messages=[{"role": "user", "content": prompt}],
             output_config={"format": {"type": "json_schema", "schema": _strict(schema)}},
         )
-        log_usage(tool_name, msg.usage)
+        log_usage(label, msg.usage)
         text = "".join(b.text for b in msg.content if b.type == "text")
         if msg.stop_reason != "max_tokens" and text:
             try:
@@ -97,19 +110,19 @@ def ask_claude_json(claude, system: str, prompt: str, schema: dict,
                 pass
         print(f"  (respuesta incompleta de Claude, motivo: {msg.stop_reason}; reintentando...)")
         max_tokens *= 2
-    raise RuntimeError("Claude no devolvió una respuesta completa después de 2 intentos")
+    raise RuntimeError("Claude did not return a complete answer after 2 attempts")
 
 
 def log_usage(label: str, usage) -> float:
-    """Muestra y guarda en uso.csv cuántos tokens usó cada llamada y cuánto costó (estimado)."""
-    pin, pout = PRECIOS.get(CLAUDE_MODEL, PRECIOS["claude-sonnet-5-5"])
+    """Prints and appends to usage.csv the tokens and estimated cost of each call."""
+    pin, pout = PRICES.get(CLAUDE_MODEL, PRICES["claude-sonnet-5-5"])
     tin, tout = usage.input_tokens, usage.output_tokens
     usd = (tin * pin + tout * pout) / 1_000_000
     print(f"  Claude: {tin:,} tokens de entrada + {tout:,} de salida ≈ US$ {usd:.3f}".replace(",", "."))
-    nuevo = not USAGE_FILE.exists()
+    new_file = not USAGE_FILE.exists()
     with USAGE_FILE.open("a", encoding="utf-8") as f:
-        if nuevo:
-            f.write("fecha,uso,modelo,tokens_entrada,tokens_salida,usd\n")
+        if new_file:
+            f.write("date,task,model,input_tokens,output_tokens,usd\n")
         f.write(f"{datetime.now():%Y-%m-%d %H:%M},{label},{CLAUDE_MODEL},{tin},{tout},{usd:.5f}\n")
     return usd
 
@@ -117,13 +130,13 @@ def log_usage(label: str, usage) -> float:
 def total_spent() -> float:
     try:
         lines = USAGE_FILE.read_text(encoding="utf-8").splitlines()[1:]
-        return sum(float(l.rsplit(",", 1)[1]) for l in lines if l)
+        return sum(float(line.rsplit(",", 1)[1]) for line in lines if line)
     except FileNotFoundError:
         return 0.0
 
 
 def _strict(schema):
-    """Structured outputs pide additionalProperties: false en cada objeto."""
+    """Structured outputs require additionalProperties: false on every object."""
     if isinstance(schema, dict):
         schema = {k: _strict(v) for k, v in schema.items()}
         if schema.get("type") == "object":
@@ -133,32 +146,32 @@ def _strict(schema):
     return schema
 
 
-# ---------- Spotify: lectura ----------
+# ---------- Spotify: reading ----------
 
 def fmt_track(t: dict) -> str:
     return f"{', '.join(a['name'] for a in t['artists'])} - {t['name']}"
 
 
 def top_items(sp, kind: str, period: str = "medium_term", limit: int = 50) -> list:
-    """kind: 'artists' o 'tracks'. period: short_term (~4 sem), medium_term (~6 meses), long_term (~1 año)."""
+    """kind: 'artists' or 'tracks'. period: short_term (~4 weeks), medium_term (~6 months), long_term (~1 year)."""
     fn = sp.current_user_top_artists if kind == "artists" else sp.current_user_top_tracks
     return fn(limit=limit, time_range=period)["items"]
 
 
 def taste_profile(sp, period: str = "medium_term") -> str:
-    """Resumen corto de tu gusto para pasarle a Claude como contexto."""
+    """Short summary of the user's taste, passed to Claude as context."""
     artists = top_items(sp, "artists", period, 20)
     tracks = top_items(sp, "tracks", period, 20)
-    lines = ["Artistas más escuchados:"]
+    lines = ["Top artists:"]
     for a in artists:
-        genres = ", ".join(a.get("genres") or []) or "sin género"
+        genres = ", ".join(a.get("genres") or []) or "no genre"
         lines.append(f"- {a['name']} ({genres})")
-    lines.append("\nTemas más escuchados:")
+    lines.append("\nTop tracks:")
     lines += [f"- {fmt_track(t)}" for t in tracks]
     return "\n".join(lines)
 
 
-# ---------- Spotify: búsqueda y playlists ----------
+# ---------- Spotify: search and playlists ----------
 
 def _norm(s: str) -> str:
     s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower()
@@ -166,8 +179,8 @@ def _norm(s: str) -> str:
 
 
 def find_track(sp, artist: str, title: str):
-    """Busca un tema concreto. Devuelve el objeto track o None.
-    Ojo: desde 2026 la búsqueda trae como máximo 10 resultados."""
+    """Finds a specific track. Returns the track object or None.
+    Note: since 2026, search returns at most 10 results."""
     queries = [f'track:"{title}" artist:"{artist}"', f"{artist} {title}"]
     for q in queries:
         items = sp.search(q=q, type="track", limit=10)["tracks"]["items"]
@@ -179,21 +192,21 @@ def find_track(sp, artist: str, title: str):
 
 
 def create_playlist(sp, name: str, description: str, uris: list, public: bool = False) -> dict:
-    """Crea la playlist en tu cuenta (POST /me/playlists) y le agrega los temas."""
+    """Creates the playlist in the user's account (POST /me/playlists) and adds the tracks."""
     pl = sp.current_user_playlist_create(name, public=public, description=description[:300])
     for i in range(0, len(uris), 100):
         sp.playlist_add_items(pl["id"], uris[i:i + 100])
     return pl
 
 
-STATE_FILE = DATA_DIR / ".estado.json"
-
-
 def _load_state() -> dict:
     try:
-        return json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
     except (FileNotFoundError, json.JSONDecodeError):
         return {}
+    if "playlist_descubrimientos" in state:  # key used by older versions
+        state.setdefault("discoveries_playlist", state.pop("playlist_descubrimientos"))
+    return state
 
 
 def _save_state(state: dict):
@@ -208,7 +221,8 @@ def _my_playlists(sp):
 
 
 def get_or_create_playlist(sp, key: str, name: str, description: str) -> dict:
-    """Devuelve una playlist fija (la misma en cada corrida). Si la borraste en Spotify, la vuelve a crear."""
+    """Returns a fixed playlist (the same one on every run), tracked by ID so renaming it is fine.
+    If it was deleted in Spotify, it is created again."""
     state = _load_state()
     saved_id = state.get(key)
     for pl in _my_playlists(sp):
@@ -223,12 +237,12 @@ def get_or_create_playlist(sp, key: str, name: str, description: str) -> dict:
 
 
 def add_unique(sp, playlist_id: str, uris: list) -> list:
-    """Agrega solo los temas que todavía no están en la playlist. Devuelve los agregados."""
+    """Adds only the tracks that are not in the playlist yet. Returns the added URIs."""
     existing = set()
     res = sp.playlist_items(playlist_id, limit=100)
     while res:
         for e in res["items"]:
-            item = e.get("item") or e.get("track") or {}  # Spotify renombró "track" a "item" en 2026
+            item = e.get("item") or e.get("track") or {}  # Spotify renamed "track" to "item" in 2026
             if item.get("uri"):
                 existing.add(item["uri"])
         res = sp.next(res) if res.get("next") else None
@@ -240,11 +254,11 @@ def add_unique(sp, playlist_id: str, uris: list) -> list:
 
 if __name__ == "__main__":
     import argparse
-    p = argparse.ArgumentParser(description="Login en Spotify")
-    p.add_argument("--archivo", default=".spotify_cache",
-                   help="Dónde guardar el token (usá otro nombre para el de Azure, ej. token_azure.json)")
+    p = argparse.ArgumentParser(description="Log in to Spotify")
+    p.add_argument("--file", "--archivo", dest="file", default=".spotify_cache",
+                   help="Where to save the token (use another name for Azure, e.g. token_azure.json)")
     a = p.parse_args()
-    sp = get_spotify(cache_file=a.archivo)
+    sp = get_spotify(cache_file=a.file)
     me = sp.current_user()
     print(f"Conectado a Spotify como: {me.get('display_name') or me['id']}")
-    print(f"Token guardado en: {DATA_DIR / a.archivo}")
+    print(f"Token guardado en: {DATA_DIR / a.file}")

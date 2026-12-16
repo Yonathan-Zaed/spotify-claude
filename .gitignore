@@ -1,11 +1,22 @@
+# Secrets
 .env
 .spotify_cache
+token_*.json
+
+# Local data
+history.json
+.state.json
+usage.csv
+.reauth_notice
 wrapped_*.html
-__pycache__/
-.venv/
+wrapped_*.pdf
+
+# Data files from older versions (Spanish names)
 historial.json
 .estado.json
 uso.csv
-token_*.json
-wrapped_*.pdf
 .aviso_token
+
+# Python
+__pycache__/
+.venv/
