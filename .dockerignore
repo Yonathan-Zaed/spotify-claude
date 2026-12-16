@@ -1,0 +1,11 @@
+.env
+.venv
+.spotify_cache
+token_*.json
+.estado.json
+historial.json
+uso.csv
+wrapped_*.html
+wrapped_*.pdf
+__pycache__
+.git

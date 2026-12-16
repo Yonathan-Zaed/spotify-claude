@@ -1,0 +1,7 @@
+.env
+.spotify_cache
+wrapped_*.html
+__pycache__/
+.venv/
+historial.json
+.estado.json

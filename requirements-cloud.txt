@@ -1,0 +1,4 @@
+# Solo para la versión en Azure (además de requirements.txt)
+playwright==1.66.0
+azure-storage-blob>=12.31
+tzdata
