@@ -10,13 +10,14 @@ It also runs locally: `python job.py wrapped` (without Blob Storage it uses the 
 import os
 import sys
 import traceback
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from common import DATA_DIR, LEGACY_FILES, SpotifyAuthNeeded, get_spotify, migrate_legacy_files
 
 STATE_FILES = [".spotify_cache", ".state.json", "history.json", "usage.csv", ".reauth_notice"]
 CONTAINER = os.getenv("BLOB_CONTAINER", "data")
 LEGACY_CONTAINER = "datos"  # name used by older deployments
+REPORT_LINK_DAYS = 30  # how long the link to the interactive report stays valid
 TASK_ALIASES = {"history": "history", "historial": "history", "wrapped": "wrapped"}  # "historial" = old name
 # Email text stays in Spanish: it's what the user reads
 
@@ -65,6 +66,20 @@ def push_state(c):
             c.upload_blob(name, f.read_bytes(), overwrite=True)
 
 
+def publish_report(c, path) -> str | None:
+    """Uploads the HTML report to Blob Storage (reports/ folder, kept as an archive) and returns a
+    read-only link that expires in REPORT_LINK_DAYS days. The container stays private."""
+    from azure.storage.blob import BlobSasPermissions, ContentSettings, generate_blob_sas
+    name = f"reports/{path.name}"
+    c.upload_blob(name, path.read_bytes(), overwrite=True,
+                  content_settings=ContentSettings(content_type="text/html; charset=utf-8"))
+    sas = generate_blob_sas(
+        account_name=c.account_name, container_name=c.container_name, blob_name=name,
+        account_key=c.credential.account_key, permission=BlobSasPermissions(read=True),
+        expiry=datetime.now(timezone.utc) + timedelta(days=REPORT_LINK_DAYS))
+    return f"{c.url}/{name}?{sas}"
+
+
 # ---------- Tasks ----------
 
 def notify_reauth(reason: str, container: str = CONTAINER):
@@ -82,18 +97,23 @@ def notify_reauth(reason: str, container: str = CONTAINER):
     flag.write_text(datetime.now().isoformat())
 
 
-def run_history():
+def run_history(c=None):
     import wrapped
     wrapped.save_history(get_spotify(headless=True))
 
 
-def run_wrapped():
+def run_wrapped(c=None):
     import wrapped
     from mailer import send_mail, wrapped_mail
     from pdf import html_to_pdf
 
     info = wrapped.generate(use_claude=True, playlist=True, sp=get_spotify(headless=True))
     pdf = html_to_pdf(info["path"])
+    if c:
+        try:
+            info["report_url"] = publish_report(c, info["path"])
+        except Exception:
+            traceback.print_exc()  # the email still goes out with the PDF
     subject, text, body = wrapped_mail(info)
     send_mail(subject, text, body, [pdf])
 
@@ -105,7 +125,7 @@ def main(task: str) -> int:
         pull_state(c)
     code = 0
     try:
-        {"history": run_history, "wrapped": run_wrapped}[task]()
+        {"history": run_history, "wrapped": run_wrapped}[task](c)
         (DATA_DIR / ".reauth_notice").unlink(missing_ok=True)  # token works again: allow future notices
     except SpotifyAuthNeeded as ex:
         print(f"Spotify needs to be re-authorized: {ex}")

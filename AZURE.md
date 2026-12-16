@@ -3,7 +3,7 @@
 What you get:
 
 - **Every 3 hours:** your latest plays are appended to the listening history (no Claude, free).
-- **Every Monday at 10:00 (Argentina time):** the Wrapped is generated, converted to PDF and emailed to you.
+- **Every Monday at 10:00 (Argentina time):** the Wrapped is generated and emailed to you as PDF, with a button to the interactive HTML version (a private 30-day link; every report is also archived in the `reports/` folder of the storage container).
 - **If something fails:** you get an email. Spotify expires app permissions every 6 months; when that happens you get an email with the steps to renew them.
 
 ```
@@ -174,6 +174,7 @@ The email arrives in a few minutes. To see what happened: portal → **job-wrapp
 | You got the "re-authorize Spotify" email (~every 6 months) | Repeat Step 1 and 3.3 |
 | Pin the discoveries playlist (so local runs and Azure share it) | `az containerapp job update -n job-wrapped -g $RG --set-env-vars DISCOVERIES_PLAYLIST_ID=<id>` |
 | You rotated the Claude API key | `az containerapp job secret set -n job-wrapped -g $RG --secrets anthropic=NEW_KEY` |
+| You want an old interactive report | Portal → Storage account → Containers → `reports/` → open the HTML file |
 | You want to see your Claude spend | Download `usage.csv` from the `data` container in the portal |
 | You want to pause it | `az containerapp job delete -n job-wrapped -g $RG` (recreate it with block 3.5) |
 | You want to delete everything | `az group delete -n $RG` |

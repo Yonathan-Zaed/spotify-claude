@@ -36,13 +36,23 @@ def wrapped_mail(info: dict) -> tuple[str, str, str]:
     lines = [title, "", summary, "",
              f"Artista del mes: {info.get('artist') or '—'}",
              f"Tema del mes: {info.get('track') or '—'}"]
+    if info.get("report_url"):
+        lines.append(f"Versión interactiva: {info['report_url']}")
     if info.get("playlist_url"):
         lines.append(f"Descubrimientos de Claude: {info['playlist_url']}")
-    lines += ["", "El reporte completo va adjunto en PDF."]
+    lines += ["", "El reporte completo también va adjunto en PDF."]
 
-    boton = (f"<p style='margin:24px 0'><a href='{e(info['playlist_url'])}' style='background:#9887ef;color:#17122b;"
-             f"padding:12px 20px;border-radius:999px;text-decoration:none;font-weight:700'>"
-             f"Escuchar los descubrimientos</a></p>") if info.get("playlist_url") else ""
+    def button(url, label, primary):
+        colors = "background:#9887ef;color:#17122b" if primary else "background:#2d2650;color:#f4f0ff"
+        return (f"<a href='{e(url)}' style='{colors};display:inline-block;margin:0 8px 10px 0;padding:12px 20px;"
+                f"border-radius:999px;text-decoration:none;font-weight:700'>{label}</a>")
+
+    buttons = ""
+    if info.get("report_url"):
+        buttons += button(info["report_url"], "Ver versión interactiva", True)
+    if info.get("playlist_url"):
+        buttons += button(info["playlist_url"], "Escuchar los descubrimientos", not info.get("report_url"))
+    buttons = f"<p style='margin:24px 0 14px'>{buttons}</p>" if buttons else ""
     body = f"""<div style="background:#17122b;padding:28px 0;font-family:Segoe UI,Helvetica,Arial,sans-serif">
 <div style="max-width:560px;margin:auto;background:#221c3a;border-radius:20px;padding:28px;color:#f4f0ff">
 <p style="color:#a79fc9;margin:0 0 6px">Tu Wrapped de la semana</p>
@@ -52,7 +62,7 @@ def wrapped_mail(info: dict) -> tuple[str, str, str]:
 <tr><td style="color:#a79fc9;padding:6px 0">Artista del mes</td><td style="text-align:right;font-weight:700">{e(info.get('artist') or '—')}</td></tr>
 <tr><td style="color:#a79fc9;padding:6px 0">Tema del mes</td><td style="text-align:right;font-weight:700">{e(info.get('track') or '—')}</td></tr>
 </table>
-{boton}
-<p style="color:#a79fc9;font-size:14px;margin:0">El reporte completo, con todos los gráficos, va adjunto en PDF.</p>
+{buttons}
+<p style="color:#a79fc9;font-size:14px;margin:0">El reporte completo también va adjunto en PDF.{" El link de la versión interactiva vence en 30 días." if info.get("report_url") else ""}</p>
 </div></div>"""
     return subject, "\n".join(lines), body
