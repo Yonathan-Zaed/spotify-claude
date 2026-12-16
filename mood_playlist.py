@@ -39,9 +39,9 @@ SYSTEM = (
 )
 
 
-def build(request: str, n: int = 25, use_taste: bool = True, dry_run: bool = False):
+def build(request: str, n: int = 25, use_taste: bool = True, dry_run: bool = False, sp=None):
     """Returns (claude_answer, track_uris, playlist_url or None)."""
-    sp, claude = get_spotify(), get_claude()
+    sp, claude = sp or get_spotify(), get_claude()
 
     context = ""
     if use_taste:

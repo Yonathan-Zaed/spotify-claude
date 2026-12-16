@@ -6,12 +6,14 @@ from email.message import EmailMessage
 from pathlib import Path
 
 
-def send_mail(subject: str, text: str, html_body: str | None = None, attachments: list[Path] = ()):
+def send_mail(subject: str, text: str, html_body: str | None = None, attachments: list[Path] = (),
+              to: str | None = None):
+    """Sends an email. Without `to` it goes to the app owner (MAIL_TO, or MAIL_FROM)."""
     sender = os.environ["MAIL_FROM"]
     msg = EmailMessage()
     msg["Subject"] = subject
     msg["From"] = f"Spotify + Claude <{sender}>"
-    msg["To"] = os.getenv("MAIL_TO", sender)
+    msg["To"] = to or os.getenv("MAIL_TO", sender)
     msg.set_content(text)
     if html_body:
         msg.add_alternative(html_body, subtype="html")
@@ -63,6 +65,6 @@ def wrapped_mail(info: dict) -> tuple[str, str, str]:
 <tr><td style="color:#a79fc9;padding:6px 0">Tema del mes</td><td style="text-align:right;font-weight:700">{e(info.get('track') or '—')}</td></tr>
 </table>
 {buttons}
-<p style="color:#a79fc9;font-size:14px;margin:0">El reporte completo también va adjunto en PDF.{" El link de la versión interactiva vence en 30 días." if info.get("report_url") else ""}</p>
+<p style="color:#a79fc9;font-size:14px;margin:0">El reporte completo también va adjunto en PDF.</p>
 </div></div>"""
     return subject, "\n".join(lines), body

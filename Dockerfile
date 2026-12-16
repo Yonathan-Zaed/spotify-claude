@@ -18,6 +18,7 @@ RUN apt-get update \
 
 # 3) Application code
 COPY *.py ./
+COPY static ./static
 
 ENTRYPOINT ["python", "job.py"]
 CMD ["history"]

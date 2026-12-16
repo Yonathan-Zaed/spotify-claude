@@ -1,8 +1,9 @@
 # Spotify + Claude
 
-Personal Python tools on top of the Spotify Web API and the Claude API: AI-built mood playlists,
-an on-demand "Wrapped" report with charts, a desktop app, an MCP server, and a weekly Wrapped
-emailed as PDF from Azure. The interface (app, report and emails) is in Spanish.
+Python tools on top of the Spotify Web API and the Claude API: AI-built mood playlists, an
+on-demand "Wrapped" report with charts, a multi-user web app where friends log in with their own
+Spotify account, a desktop app, an MCP server, and a weekly Wrapped emailed as PDF from Azure.
+The interface (web, app, report and emails) is in Spanish.
 
 | Component | What it does |
 |---|---|
@@ -10,7 +11,9 @@ emailed as PDF from Azure. The interface (app, report and emails) is in Spanish.
 | `wrapped.py` + `report.py` | On-demand Wrapped: listening stats + Claude's analysis, rendered as an HTML report with SVG charts |
 | `app.pyw` | Desktop app (Tkinter) with one button per tool, plus a running total of Claude spend |
 | `mcp_server.py` | MCP server to control your Spotify from Claude Desktop or Claude Code |
-| `job.py`, `pdf.py`, `mailer.py` | Scheduled cloud jobs: listening history every 3 h and a weekly Wrapped as PDF by email |
+| `webapp.py` + `web_ui.py` | Multi-user web app (FastAPI): Spotify login, Wrapped, playlists, weekly-email settings; installable on the phone home screen |
+| `storage.py` | Per-user storage (`users/<spotify_id>/`) on Azure Blob Storage or a local folder |
+| `job.py`, `pdf.py`, `mailer.py` | Container entry point: history for every user every 3 h, weekly Wrapped as PDF by email, and the web server |
 | `common.py` | Shared code: auth, Claude structured outputs, search, playlists, local state |
 
 ## Architecture (cloud)
@@ -103,10 +106,10 @@ Tools: `now_playing`, `top`, `recently_played`, `search_tracks`, `my_playlists`,
 - **Structured outputs:** Claude answers are constrained to a JSON schema; truncated responses are detected and retried.
 - **Cost tracking:** every Claude call logs tokens and estimated cost to `usage.csv`.
 - **Secrets:** never committed (`.gitignore`); in Azure they are Container Apps secrets.
-- **Stateless jobs:** state is synced from/to Blob Storage around each run.
+- **Stateless containers:** each user's files are synced from/to Blob Storage around every task.
+- **Multi-user isolation:** per-user folders, per-thread data paths (context variables), sessions signed with a secret, and a daily AI limit for non-owners.
 
 ## Ideas
 
 - Move secrets to **Azure Key Vault** with a managed identity.
 - **Azure Monitor** alert when a job execution fails.
-- Web version of the playlist builder on **App Service** with built-in authentication.

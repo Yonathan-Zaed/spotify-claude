@@ -1,6 +1,8 @@
-# Automated Wrapped on Azure
+# Deploying on Azure
 
 What you get:
+
+- **A web app** where you and up to 4 friends log in with Spotify: each person gets their own Wrapped, history, playlists and weekly email (Step 5).
 
 - **Every 3 hours:** your latest plays are appended to the listening history (no Claude, free).
 - **Every Monday at 10:00 (Argentina time):** the Wrapped is generated and emailed to you as PDF, with a button to the interactive HTML version (a private 30-day link; every report is also archived in the `reports/` folder of the storage container).
@@ -10,9 +12,10 @@ What you get:
 GitHub (code) ──Actions──▶ Docker image (ghcr.io)
                                  │
 Azure Container Apps Jobs ◀──────┘
-  ├─ job-history  (every 3 h)  ─┐
-  └─ job-wrapped  (weekly)     ─┼──▶ Blob Storage: token, history, usage
-                                └──▶ Gmail SMTP ──▶ email with the PDF
+  ├─ spotify-web  (web app, scales to zero) ─┐
+  ├─ job-history  (every 3 h, all users)    ─┼──▶ Blob Storage: users/<spotify_id>/...
+  └─ job-wrapped  (weekly, opted-in users)  ─┘          │
+                                                 Gmail SMTP ──▶ each user's email
 ```
 
 Estimated cost: the jobs fit in the Container Apps monthly free grant, the GitHub Container Registry
@@ -166,11 +169,69 @@ The email arrives in a few minutes. To see what happened: portal → **job-wrapp
 
 ---
 
+## Step 5 · Web app (multi-user)
+
+Each person logs in with their own Spotify account; their data lives in `users/<spotify_id>/`
+in the storage container. Claude usage is billed to you: friends get `DAILY_LIMIT` AI uses per day
+(default 5), the owner has no limit.
+
+### 5.1 · Create the web app
+
+In Cloud Shell, with the variables and the `SECRETS`/`ENVS` arrays from 3.1 and 3.5 defined:
+
+```bash
+SESSION_SECRET=$(openssl rand -hex 32)
+
+az containerapp create -n spotify-web -g $RG --environment env-spotify \
+  --image $IMG --args web --cpu 1 --memory 2Gi \
+  --ingress external --target-port 8000 --min-replicas 0 --max-replicas 1 \
+  --secrets "${SECRETS[@]}" "session=$SESSION_SECRET" \
+  --env-vars "${ENVS[@]}" "SESSION_SECRET=secretref:session" "MULTIUSER=1" "OWNER_NAME=YourName"
+
+URL=https://$(az containerapp show -n spotify-web -g $RG --query properties.configuration.ingress.fqdn -o tsv)
+az containerapp update -n spotify-web -g $RG \
+  --set-env-vars "WEB_BASE_URL=$URL" "SPOTIFY_REDIRECT_URI=$URL/callback"
+echo $URL
+```
+
+`--max-replicas 1` keeps a single instance (tasks run in memory); `--min-replicas 0` makes it
+free when idle, at the cost of a slower first load after a while without visits.
+
+### 5.2 · Register the login URL in Spotify
+
+Spotify dashboard → your app → **Settings** → **Redirect URIs** → add `<URL>/callback`
+(keep `http://127.0.0.1:8888/callback` for the local tools) → **Save**.
+
+### 5.3 · Switch the jobs to multi-user
+
+```bash
+for J in job-history job-wrapped; do
+  az containerapp job update -n $J -g $RG --image $IMG --set-env-vars "MULTIUSER=1" "WEB_BASE_URL=$URL"
+done
+az containerapp job start -n job-history -g $RG   # also moves single-user data to its owner (see below)
+```
+
+### 5.4 · Invite friends
+
+Spotify Development Mode allows the owner plus 4 users: dashboard → your app → **User Management** →
+add their name and the email of their Spotify account. Then share the URL. They can set their email
+in the app to receive the weekly Wrapped and add the page to their home screen.
+
+### Upgrading from the single-user setup
+
+The first job run in multi-user mode moves the files at the root of the container (token, history,
+state, usage) into `users/<your_spotify_id>/`, marks you as the owner and keeps your email settings.
+Run `job-history` once (5.3) before logging in to the web app. If you pinned the discoveries playlist
+with `DISCOVERIES_PLAYLIST_ID`, add the same variable to `spotify-web` so the owner's web runs use it too.
+
+---
+
 ## Maintenance
 
 | Situation | What to do |
 |---|---|
-| You changed the code | `git push`. When Actions finishes: `az containerapp job update -n job-wrapped -g $RG --image $IMG` (same for `job-history`) |
+| You changed the code | `git push`. When Actions finishes: `az containerapp job update -n job-wrapped -g $RG --image $IMG` (same for `job-history`), and `az containerapp update -n spotify-web -g $RG --image $IMG` |
+| Someone got the "re-authorize Spotify" email | They just log in again on the web app |
 | You got the "re-authorize Spotify" email (~every 6 months) | Repeat Step 1 and 3.3 |
 | Pin the discoveries playlist (so local runs and Azure share it) | `az containerapp job update -n job-wrapped -g $RG --set-env-vars DISCOVERIES_PLAYLIST_ID=<id>` |
 | You rotated the Claude API key | `az containerapp job secret set -n job-wrapped -g $RG --secrets anthropic=NEW_KEY` |

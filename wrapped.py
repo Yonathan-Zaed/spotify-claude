@@ -16,12 +16,11 @@ from datetime import date, datetime
 from statistics import median
 from zoneinfo import ZoneInfo
 
-from common import (DATA_DIR, add_unique, ask_claude_json, find_track, fmt_track, get_claude,
-                    get_or_create_playlist, get_spotify, top_items)
+from common import (add_unique, ask_claude_json, find_track, fmt_track, get_claude,
+                    get_or_create_playlist, get_spotify, paths, top_items)
 from report import render
 
 TZ = ZoneInfo(os.getenv("TZ_LOCAL", "America/Argentina/Buenos_Aires"))
-HISTORY_FILE = DATA_DIR / "history.json"
 DISCOVERIES_NAME = "Descubrimientos de Claude"  # playlist name shown in Spotify
 PERIODS = {"short_term": "Last month", "medium_term": "Last 6 months", "long_term": "Last year"}
 # Shown as-is in the report, so they stay in Spanish
@@ -80,7 +79,7 @@ def _local(iso: str) -> datetime:
 
 def _load_history() -> list:
     try:
-        hist = json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
+        hist = json.loads(paths().history.read_text(encoding="utf-8"))
     except (FileNotFoundError, json.JSONDecodeError):
         return []
     # Older entries used the Spanish key "tema"
@@ -95,7 +94,7 @@ def update_history(recent: list) -> list:
         if it["played_at"] not in seen:
             hist.append({"played_at": it["played_at"], "track": fmt_track(it["track"])})
     hist.sort(key=lambda h: h["played_at"])
-    HISTORY_FILE.write_text(json.dumps(hist, ensure_ascii=False, indent=1), encoding="utf-8")
+    paths().history.write_text(json.dumps(hist, ensure_ascii=False, indent=1), encoding="utf-8")
     return hist
 
 
@@ -228,7 +227,7 @@ def generate(use_claude: bool = True, playlist: bool = True, sp=None) -> dict:
     if ai and playlist:
         playlist_url = save_recommendations(sp, ai["recommendations"])
 
-    out = DATA_DIR / f"wrapped_{date.today():%Y-%m-%d}.html"
+    out = paths().root / f"wrapped_{date.today():%Y-%m-%d}.html"
     out.write_text(render(data, s, ai, playlist_url, DISCOVERIES_NAME), encoding="utf-8")
     print(f"Listo: {out}")
     star = (data["artists"]["short_term"] or data["artists"]["medium_term"] or [{}])[0]

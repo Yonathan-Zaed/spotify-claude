@@ -1,10 +1,16 @@
-"""Shared building blocks: Spotify and Claude clients, playlists and local state.
+"""Shared building blocks: Spotify and Claude clients, playlists and per-user state.
 
 Run `python common.py` once to log in to Spotify (opens the browser and saves the
 token to .spotify_cache).
 
     python common.py --file token_azure.json   -> separate token to upload to Azure
+
+Every data file (token, state, history, usage) lives in a per-user folder given by
+`paths()`. Single-user tools use DATA_DIR; the web app and cloud jobs switch folders
+per user with `use_paths()` (a context variable, so threads don't step on each other).
 """
+import contextlib
+import contextvars
 import json
 import os
 import re
@@ -27,17 +33,55 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 LEGACY_FILES = {"uso.csv": "usage.csv", ".estado.json": ".state.json", "historial.json": "history.json"}
 
 
-def migrate_legacy_files():
+def migrate_legacy_files(root: Path | None = None):
+    root = root or DATA_DIR
     for old, new in LEGACY_FILES.items():
-        if (DATA_DIR / old).exists() and not (DATA_DIR / new).exists():
-            (DATA_DIR / old).rename(DATA_DIR / new)
+        if (root / old).exists() and not (root / new).exists():
+            (root / old).rename(root / new)
 
 
 migrate_legacy_files()
 
+
+class UserPaths:
+    """Where one user's files live."""
+
+    def __init__(self, root: Path):
+        self.root = Path(root)
+        self.root.mkdir(parents=True, exist_ok=True)
+        self.token = self.root / ".spotify_cache"
+        self.state = self.root / ".state.json"
+        self.history = self.root / "history.json"
+        self.usage = self.root / "usage.csv"
+        self.profile = self.root / "profile.json"
+
+
+_CURRENT = contextvars.ContextVar("user_paths", default=None)
+
+
+def paths() -> UserPaths:
+    return _CURRENT.get() or UserPaths(DATA_DIR)
+
+
+def use_paths(root: Path) -> UserPaths:
+    """Points every data file of the current thread/context to `root`."""
+    p = UserPaths(root)
+    _CURRENT.set(p)
+    return p
+
+
+@contextlib.contextmanager
+def paths_at(root: Path):
+    """Like use_paths, but restores the previous folder when the block ends."""
+    token = _CURRENT.set(UserPaths(root))
+    try:
+        yield _CURRENT.get()
+    finally:
+        _CURRENT.reset(token)
+
+
+MULTIUSER = os.getenv("MULTIUSER") == "1"
 CLAUDE_MODEL = os.getenv("CLAUDE_MODEL", "claude-sonnet-5-5")
-USAGE_FILE = DATA_DIR / "usage.csv"
-STATE_FILE = DATA_DIR / ".state.json"
 # USD per million tokens (input, output). The model's reasoning is billed as output.
 PRICES = {"claude-sonnet-5-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50), "claude-opus-5-5": (4.0, 20.0)}
 
@@ -61,16 +105,21 @@ class SpotifyAuthNeeded(Exception):
     """The Spotify token is missing or expired (Spotify expires them after 6 months)."""
 
 
-def get_spotify(headless: bool = False, cache_file: str = ".spotify_cache") -> spotipy.Spotify:
-    auth = SpotifyOAuth(
+def spotify_oauth(cache_path: Path | None = None, headless: bool = False, cache_handler=None) -> SpotifyOAuth:
+    return SpotifyOAuth(
         client_id=os.environ["SPOTIFY_CLIENT_ID"],
         client_secret=os.environ["SPOTIFY_CLIENT_SECRET"],
-        # Spotify no longer accepts "localhost": it has to be 127.0.0.1
+        # Spotify no longer accepts "localhost": it has to be 127.0.0.1 (or https in the cloud)
         redirect_uri=os.getenv("SPOTIFY_REDIRECT_URI", "http://127.0.0.1:8888/callback"),
         scope=SCOPES,
-        cache_path=str(DATA_DIR / cache_file),
+        cache_path=str(cache_path) if cache_path and not cache_handler else None,
+        cache_handler=cache_handler,
         open_browser=not headless,
     )
+
+
+def get_spotify(headless: bool = False, cache_file: str | None = None) -> spotipy.Spotify:
+    auth = spotify_oauth(paths().root / cache_file if cache_file else paths().token, headless)
     if headless:
         # No browser in the cloud: fail with a clear error instead of waiting for a login
         try:
@@ -119,20 +168,31 @@ def log_usage(label: str, usage) -> float:
     tin, tout = usage.input_tokens, usage.output_tokens
     usd = (tin * pin + tout * pout) / 1_000_000
     print(f"  Claude: {tin:,} tokens de entrada + {tout:,} de salida ≈ US$ {usd:.3f}".replace(",", "."))
-    new_file = not USAGE_FILE.exists()
-    with USAGE_FILE.open("a", encoding="utf-8") as f:
+    usage_file = paths().usage
+    new_file = not usage_file.exists()
+    with usage_file.open("a", encoding="utf-8") as f:
         if new_file:
             f.write("date,task,model,input_tokens,output_tokens,usd\n")
         f.write(f"{datetime.now():%Y-%m-%d %H:%M},{label},{CLAUDE_MODEL},{tin},{tout},{usd:.5f}\n")
     return usd
 
 
-def total_spent() -> float:
-    try:
-        lines = USAGE_FILE.read_text(encoding="utf-8").splitlines()[1:]
-        return sum(float(line.rsplit(",", 1)[1]) for line in lines if line)
-    except FileNotFoundError:
-        return 0.0
+def _usage_rows(usage_csv: str) -> list:
+    return [line.split(",") for line in usage_csv.splitlines()[1:] if line]
+
+
+def total_spent(usage_csv: str | None = None) -> float:
+    """Total estimated USD in a usage.csv (the current user's by default)."""
+    if usage_csv is None:
+        f = paths().usage
+        usage_csv = f.read_text(encoding="utf-8") if f.exists() else ""
+    return sum(float(r[-1]) for r in _usage_rows(usage_csv))
+
+
+def calls_today(usage_csv: str) -> int:
+    """How many Claude calls a usage.csv has for today (a retried call counts twice: it cost twice)."""
+    today = f"{datetime.now():%Y-%m-%d}"
+    return sum(1 for r in _usage_rows(usage_csv) if r[0].startswith(today))
 
 
 def _strict(schema):
@@ -201,7 +261,7 @@ def create_playlist(sp, name: str, description: str, uris: list, public: bool = 
 
 def _load_state() -> dict:
     try:
-        state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        state = json.loads(paths().state.read_text(encoding="utf-8"))
     except (FileNotFoundError, json.JSONDecodeError):
         return {}
     if "playlist_descubrimientos" in state:  # key used by older versions
@@ -210,7 +270,14 @@ def _load_state() -> dict:
 
 
 def _save_state(state: dict):
-    STATE_FILE.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    paths().state.write_text(json.dumps(state, indent=2), encoding="utf-8")
+
+
+def _is_owner() -> bool:
+    try:
+        return bool(json.loads(paths().profile.read_text(encoding="utf-8")).get("owner"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        return False
 
 
 def _my_playlists(sp):
@@ -236,7 +303,9 @@ def get_or_create_playlist(sp, key: str, name: str, description: str) -> dict:
     the cloud jobs always write to the same playlist. If it was deleted in Spotify, a new one is created.
     """
     state = _load_state()
-    candidates = [c for c in (os.getenv(f"{key.upper()}_ID"), state.get(key)) if c]
+    # The env pin belongs to the app owner: in multi-user mode it only applies to their account
+    pinned = os.getenv(f"{key.upper()}_ID") if (not MULTIUSER or _is_owner()) else None
+    candidates = [c for c in (pinned, state.get(key)) if c]
     for pid in dict.fromkeys(candidates):
         if _in_library(sp, pid):
             pl = sp.playlist(pid, fields="id,name,external_urls")
@@ -281,4 +350,4 @@ if __name__ == "__main__":
     sp = get_spotify(cache_file=a.file)
     me = sp.current_user()
     print(f"Conectado a Spotify como: {me.get('display_name') or me['id']}")
-    print(f"Token guardado en: {DATA_DIR / a.file}")
+    print(f"Token guardado en: {paths().root / a.file}")

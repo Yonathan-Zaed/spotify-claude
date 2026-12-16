@@ -2,3 +2,6 @@
 playwright==1.66.0
 azure-storage-blob>=12.31
 tzdata
+fastapi>=0.168
+uvicorn>=0.54
+itsdangerous>=2.2
