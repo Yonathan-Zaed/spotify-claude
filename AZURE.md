@@ -172,6 +172,7 @@ The email arrives in a few minutes. To see what happened: portal → **job-wrapp
 |---|---|
 | You changed the code | `git push`. When Actions finishes: `az containerapp job update -n job-wrapped -g $RG --image $IMG` (same for `job-history`) |
 | You got the "re-authorize Spotify" email (~every 6 months) | Repeat Step 1 and 3.3 |
+| Pin the discoveries playlist (so local runs and Azure share it) | `az containerapp job update -n job-wrapped -g $RG --set-env-vars DISCOVERIES_PLAYLIST_ID=<id>` |
 | You rotated the Claude API key | `az containerapp job secret set -n job-wrapped -g $RG --secrets anthropic=NEW_KEY` |
 | You want to see your Claude spend | Download `usage.csv` from the `data` container in the portal |
 | You want to pause it | `az containerapp job delete -n job-wrapped -g $RG` (recreate it with block 3.5) |

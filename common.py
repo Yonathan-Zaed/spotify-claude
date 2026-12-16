@@ -220,16 +220,36 @@ def _my_playlists(sp):
         res = sp.next(res) if res.get("next") else None
 
 
+def _in_library(sp, playlist_id: str) -> bool:
+    """True if the playlist is still in the user's library (deleting it in Spotify removes it)."""
+    try:
+        return bool(sp.current_user_saved_items([f"spotify:playlist:{playlist_id}"])[0])
+    except Exception:
+        # Fallback: scan the user's playlists
+        return any(pl["id"] == playlist_id for pl in _my_playlists(sp))
+
+
 def get_or_create_playlist(sp, key: str, name: str, description: str) -> dict:
     """Returns a fixed playlist (the same one on every run), tracked by ID so renaming it is fine.
-    If it was deleted in Spotify, it is created again."""
+
+    The ID can be pinned with an env var (e.g. DISCOVERIES_PLAYLIST_ID) so the local app and
+    the cloud jobs always write to the same playlist. If it was deleted in Spotify, a new one is created.
+    """
     state = _load_state()
-    saved_id = state.get(key)
-    for pl in _my_playlists(sp):
-        if pl["id"] == saved_id or (not saved_id and pl["name"] == name):
-            state[key] = pl["id"]
+    candidates = [c for c in (os.getenv(f"{key.upper()}_ID"), state.get(key)) if c]
+    for pid in dict.fromkeys(candidates):
+        if _in_library(sp, pid):
+            pl = sp.playlist(pid, fields="id,name,external_urls")
+            state[key] = pid
             _save_state(state)
             return pl
+    if not candidates:
+        # First run: reuse an existing playlist with the same name instead of creating a duplicate
+        for pl in _my_playlists(sp):
+            if pl["name"] == name:
+                state[key] = pl["id"]
+                _save_state(state)
+                return pl
     pl = sp.current_user_playlist_create(name, public=False, description=description[:300])
     state[key] = pl["id"]
     _save_state(state)
