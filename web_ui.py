@@ -147,7 +147,7 @@ def dashboard(ctx: dict) -> str:
 </section>
 <section class="card">
   <h2>Wrapped por mail</h2>
-  <p class="muted">Todos los lunes a las 10 te llega tu Wrapped de la semana, con PDF y versión interactiva.</p>
+  <p class="muted">Todos los domingos a las 10 te llega tu Wrapped de la semana, con PDF y versión interactiva.</p>
   <input type="email" id="email" placeholder="tu@mail.com" value="{e(p.get('email') or '')}">
   <div class="row" style="margin:12px 0 14px"><label><input type="checkbox" id="weekly" {checked}> Quiero recibirlo</label></div>
   <button class="btn ghost" id="save">Guardar</button>

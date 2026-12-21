@@ -5,7 +5,7 @@ What you get:
 - **A web app** where you and up to 4 friends log in with Spotify: each person gets their own Wrapped, history, playlists and weekly email (Step 5).
 
 - **Every 3 hours:** your latest plays are appended to the listening history (no Claude, free).
-- **Every Monday at 10:00 (Argentina time):** the Wrapped is generated and emailed to you as PDF, with a button to the interactive HTML version (a private 30-day link; every report is also archived in the `reports/` folder of the storage container).
+- **Every Sunday at 10:00 (Argentina time):** the Wrapped is generated and emailed to you as PDF, with a button to the interactive HTML version (a private 30-day link; every report is also archived in the `reports/` folder of the storage container).
 - **If something fails:** you get an email. Spotify expires app permissions every 6 months; when that happens you get an email with the steps to renew them.
 
 ```
@@ -146,9 +146,9 @@ az containerapp job create -n job-history -g $RG --environment env-spotify \
   --image $IMG --cpu 0.5 --memory 1Gi --args history \
   --secrets "${SECRETS[@]}" --env-vars "${ENVS[@]}"
 
-# Wrapped: Mondays 13:00 UTC = 10:00 in Argentina
+# Wrapped: Sundays 13:00 UTC = 10:00 in Argentina
 az containerapp job create -n job-wrapped -g $RG --environment env-spotify \
-  --trigger-type Schedule --cron-expression "0 13 * * 1" \
+  --trigger-type Schedule --cron-expression "0 13 * * 0" \
   --replica-timeout 1200 --replica-retry-limit 0 --parallelism 1 --replica-completion-count 1 \
   --image $IMG --cpu 1 --memory 2Gi --args wrapped \
   --secrets "${SECRETS[@]}" --env-vars "${ENVS[@]}"
