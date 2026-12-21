@@ -20,3 +20,4 @@ uso.csv
 # Python
 __pycache__/
 .venv/
+recommendations.json

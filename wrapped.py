@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 
 from common import (add_unique, ask_claude_json, find_track, fmt_track, get_claude,
                     get_or_create_playlist, get_spotify, paths, top_items)
+import feedback
 from report import render
 
 TZ = ZoneInfo(os.getenv("TZ_LOCAL", "America/Argentina/Buenos_Aires"))
@@ -52,7 +53,9 @@ SCHEMA = _pick({
     "recommendations": {"type": "array",
                         "items": _pick({"artist": {"type": "string"}, "track": {"type": "string"},
                                         "why": {"type": "string"}}),
-                        "description": "10 real discoveries that are NOT in their tops; 'why' in one sentence"},
+                        "description": "10 real discoveries that are NOT in their tops nor already recommended "
+                                       "before; lean towards what they liked and away from what they disliked; "
+                                       "'why' in one sentence"},
 })
 
 SYSTEM = ("You are a music analyst with a sharp eye and some humor. Write every text value in "
@@ -185,20 +188,32 @@ def summary_for_claude(data: dict, s: dict) -> str:
 
 # ---------- Spotify ----------
 
-def save_recommendations(sp, recs: list) -> str:
-    """Adds the recommendations to a single playlist that keeps growing run after run."""
-    uris, missing = [], []
+def discoveries_playlist(sp) -> dict:
+    return get_or_create_playlist(sp, "discoveries_playlist", DISCOVERIES_NAME,
+                                  "Todas las recomendaciones de mis Wrapped · Hecha con Claude")
+
+
+def save_recommendations(sp, recs: list, pl: dict) -> list:
+    """Adds the recommendations to the discoveries playlist (which keeps growing run after run),
+    skipping anything recommended before, and logs them for feedback. Returns the recs kept."""
+    already = {r["uri"] for r in feedback.load()}
+    kept, tracks, missing, repeated = [], [], [], 0
     for r in recs:
         t = find_track(sp, r["artist"], r["track"])
-        (uris.append(t["uri"]) if t else missing.append(f"{r['artist']} - {r['track']}"))
-    pl = get_or_create_playlist(sp, "discoveries_playlist", DISCOVERIES_NAME,
-                                "Todas las recomendaciones de mis Wrapped · Hecha con Claude")
-    added = add_unique(sp, pl["id"], uris)
+        if not t:
+            missing.append(f"{r['artist']} - {r['track']}")
+        elif t["uri"] in already or any(x["uri"] == t["uri"] for x in tracks):
+            repeated += 1
+        else:
+            kept.append(r)
+            tracks.append(t)
+    added = set(add_unique(sp, pl["id"], [t["uri"] for t in tracks]))
+    feedback.record([t for t in tracks if t["uri"] in added], pl["id"])
     print(f"«{DISCOVERIES_NAME}»: {len(added)} temas nuevos agregados"
-          + (f" (ya estaban: {len(uris) - len(added)})" if len(uris) > len(added) else ""))
+          + (f" (descartados por repetidos: {repeated})" if repeated else ""))
     if missing:
         print("No encontrados en Spotify: " + "; ".join(missing))
-    return pl["external_urls"]["spotify"]
+    return kept
 
 
 def save_history(sp=None) -> int:
@@ -218,14 +233,22 @@ def generate(use_claude: bool = True, playlist: bool = True, sp=None) -> dict:
     data = collect(sp)
     s = stats(data)
 
-    ai = None
+    ai, playlist_url = None, None
     if use_claude:
+        pl = discoveries_playlist(sp) if playlist else None
+        if pl:
+            feedback.seed_from_playlist(sp, pl["id"])
+        fb = feedback.classify(sp, pl["id"] if pl else None, data["history"])
+        fav = feedback.history_favorites(data["history"])
+        print(f"Aprendiendo de vos: {len(fb['liked'])} recomendaciones te gustaron, "
+              f"{len(fb['disliked'])} sacaste, {fav['plays']} reproducciones en tu historial")
         print("Claude está analizando tu música...")
-        ai = ask_claude_json(get_claude(), SYSTEM, summary_for_claude(data, s), SCHEMA, label="wrapped")
-
-    playlist_url = None
-    if ai and playlist:
-        playlist_url = save_recommendations(sp, ai["recommendations"])
+        ai = ask_claude_json(get_claude(), SYSTEM, summary_for_claude(data, s) + feedback.prompt_section(fb, fav),
+                             SCHEMA, label="wrapped")
+        ai["learning"] = {"liked": len(fb["liked"]), "disliked": len(fb["disliked"]), "plays": fav["plays"]}
+        if pl:
+            ai["recommendations"] = save_recommendations(sp, ai["recommendations"], pl)
+            playlist_url = pl["external_urls"]["spotify"]
 
     out = paths().root / f"wrapped_{date.today():%Y-%m-%d}.html"
     out.write_text(render(data, s, ai, playlist_url, DISCOVERIES_NAME), encoding="utf-8")

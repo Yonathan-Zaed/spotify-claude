@@ -54,6 +54,7 @@ class UserPaths:
         self.history = self.root / "history.json"
         self.usage = self.root / "usage.csv"
         self.profile = self.root / "profile.json"
+        self.recommendations = self.root / "recommendations.json"
 
 
 _CURRENT = contextvars.ContextVar("user_paths", default=None)
@@ -334,16 +335,22 @@ def get_or_create_playlist(sp, key: str, name: str, description: str) -> dict:
     return pl
 
 
-def add_unique(sp, playlist_id: str, uris: list) -> list:
-    """Adds only the tracks that are not in the playlist yet. Returns the added URIs."""
-    existing = set()
+def playlist_tracks(sp, playlist_id: str) -> list:
+    """All track objects in a playlist (follows pagination)."""
+    tracks = []
     res = sp.playlist_items(playlist_id, limit=100)
     while res:
         for e in res["items"]:
             item = e.get("item") or e.get("track") or {}  # Spotify renamed "track" to "item" in 2026
             if item.get("uri"):
-                existing.add(item["uri"])
+                tracks.append(item)
         res = sp.next(res) if res.get("next") else None
+    return tracks
+
+
+def add_unique(sp, playlist_id: str, uris: list) -> list:
+    """Adds only the tracks that are not in the playlist yet. Returns the added URIs."""
+    existing = {t["uri"] for t in playlist_tracks(sp, playlist_id)}
     new = list(dict.fromkeys(u for u in uris if u not in existing))
     for i in range(0, len(new), 100):
         sp.playlist_add_items(playlist_id, new[i:i + 100])

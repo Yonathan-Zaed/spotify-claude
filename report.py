@@ -268,6 +268,11 @@ def render(data: dict, s: dict, ai, playlist_url, playlist_name: str) -> str:
   <div class="card signature"><h3>Tu tema firma</h3><p class="note">El que mejor te representa</p>
     <b>{e(sig['track'])}</b><span>{e(sig['artist'])}</span><p>{e(sig['why'])}</p></div>
 </section>"""
+        lr = ai.get("learning") or {}
+        learning_note = "Temas que no están en tus tops. Se suman a tu playlist acumulada."
+        if lr.get("liked") or lr.get("disliked"):
+            learning_note = (f"Elegidos teniendo en cuenta {lr.get('liked', 0)} recomendaciones que te gustaron "
+                             f"y {lr.get('disliked', 0)} que sacaste de la playlist.")
         obs = "".join(f"<li>{e(o)}</li>" for o in ai["observations"])
         recs = "".join(f"<li><b>{e(r['track'])}</b><span>{e(r['artist'])}</span><p>{e(r['why'])}</p></li>"
                        for r in ai["recommendations"])
@@ -276,7 +281,7 @@ def render(data: dict, s: dict, ai, playlist_url, playlist_name: str) -> str:
         claude_html = f"""
 <section class="card"><h3>Lo que dicen tus datos</h3><p class="note">La reading de Claude</p><ul class="obs">{obs}</ul></section>
 <section class="card"><div class="tabs-head"><div><h3>Para descubrir</h3>
-  <p class="note">10 temas que no están en tus tops. Se suman a tu playlist acumulada.</p></div>{link}</div>
+  <p class="note">{e(learning_note)}</p></div>{link}</div>
   <ol class="recs">{recs}</ol></section>"""
     else:
         profile_html = ("<section class='card'><p class='muted'>Corré <code>python wrapped.py</code> sin "
