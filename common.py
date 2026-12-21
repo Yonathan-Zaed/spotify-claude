@@ -208,6 +208,15 @@ def _strict(schema):
 
 # ---------- Spotify: reading ----------
 
+AVG_TRACK_MIN = 3.5  # typical song length, used for duration estimates
+
+
+def fmt_duration(minutes: float) -> str:
+    """'35 min', '1 h 10 min' (rounded to 5 minutes)."""
+    m = max(5, int(5 * round(minutes / 5)))
+    return f"{m} min" if m < 60 else f"{m // 60} h" + (f" {m % 60} min" if m % 60 else "")
+
+
 def fmt_track(t: dict) -> str:
     return f"{', '.join(a['name'] for a in t['artists'])} - {t['name']}"
 

@@ -209,7 +209,12 @@ class PlaylistDialog(tk.Toplevel):
                             bg=SURFACE, fg=TEXT, buttonbackground=RAISED, relief="flat", insertbackground=TEXT)
         self.n.delete(0, "end")
         self.n.insert(0, "25")
-        self.n.pack(side="left", padx=(8, 20))
+        self.n.pack(side="left", padx=(8, 6))
+        self.length = tk.Label(opts, bg=BG, fg=MUTED, font=(FONT, 10))
+        self.length.pack(side="left", padx=(0, 20))
+        self.n.configure(command=self._update_length)
+        self.n.bind("<KeyRelease>", lambda _e: self._update_length())
+        self._update_length()
         self.taste = tk.BooleanVar(value=True)
         master._check(opts, "Basarme en lo que escucho", self.taste).pack(side="left")
 
@@ -223,6 +228,13 @@ class PlaylistDialog(tk.Toplevel):
 
         self.bind("<Control-Return>", lambda _e: self.submit())
         self.bind("<Escape>", lambda _e: self.destroy())
+
+    def _update_length(self):
+        from common import AVG_TRACK_MIN, fmt_duration
+        try:
+            self.length.configure(text=f"≈ {fmt_duration(int(self.n.get()) * AVG_TRACK_MIN)}")
+        except ValueError:
+            self.length.configure(text="")
 
     def submit(self):
         request = self.text.get("1.0", "end").strip()

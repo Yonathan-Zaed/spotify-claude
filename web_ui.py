@@ -2,6 +2,8 @@
 import html
 from datetime import datetime
 
+from common import AVG_TRACK_MIN, fmt_duration
+
 e = html.escape
 
 CSS = """
@@ -121,7 +123,8 @@ def dashboard(ctx: dict) -> str:
     chips = "".join(f"<button class='chip' type='button'>{e(c)}</button>" for c in
                     ["tarde de lluvia, tranquilo pero no triste", "para entrenar, energía alta",
                      "rock nacional de los 80", "para manejar de noche"])
-    options = "".join(f"<option value='{n}' {'selected' if n == 25 else ''}>{n} temas</option>" for n in (10, 15, 20, 25, 30, 40, 50))
+    options = "".join(f"<option value='{n}' {'selected' if n == 25 else ''}>{n} temas · ~{fmt_duration(n * AVG_TRACK_MIN)}</option>"
+                      for n in (10, 15, 20, 25, 30, 40, 50))
     body = f"""
 <header class="top">{avatar}<div><b>Hola, {e(p.get('display_name') or 'vos')}</b>
 <span class="muted small">Tus datos son solo tuyos{spend}</span></div><a href="/logout" class="small">Salir</a></header>

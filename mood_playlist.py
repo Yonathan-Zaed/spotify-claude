@@ -7,7 +7,7 @@ Examples:
 """
 import argparse
 
-from common import (ask_claude_json, create_playlist, find_track, fmt_track,
+from common import (ask_claude_json, create_playlist, find_track, fmt_duration, fmt_track,
                     get_claude, get_spotify, taste_profile)
 
 SCHEMA = {
@@ -51,14 +51,15 @@ def build(request: str, n: int = 25, use_taste: bool = True, dry_run: bool = Fal
 
     # Ask for extra tracks because some won't be found on Spotify
     asked = n + 10
-    print(f"Pidiéndole a Claude {asked} temas para: «{request}»...")
+    # (the extra candidates are an internal detail: the user only cares about the n they asked for)
+    print(f"Armando una playlist de {n} temas para: «{request}»...")
     res = ask_claude_json(
         claude, SYSTEM,
         f"{context}Build a playlist of {asked} tracks for this request: {request}",
         SCHEMA, label="playlist",
     )
 
-    uris, seen, missing = [], set(), []
+    uris, seen, missing, total_ms = [], set(), [], 0
     for t in res["tracks"]:
         if len(uris) >= n:
             break
@@ -70,12 +71,14 @@ def build(request: str, n: int = 25, use_taste: bool = True, dry_run: bool = Fal
             continue
         seen.add(track["uri"])
         uris.append(track["uri"])
+        total_ms += track.get("duration_ms") or 0
         print(f"  ✓ {fmt_track(track)}")
 
     if missing:
         print(f"\nNo encontrados ({len(missing)}): " + "; ".join(missing))
 
-    print(f"\n{res['name']} — {len(uris)} temas\n{res['description']}")
+    length = f" · {fmt_duration(total_ms / 60000)}" if total_ms else ""
+    print(f"\n{res['name']} — {len(uris)} temas{length}\n{res['description']}")
     if dry_run or not uris:
         print("(dry run: no se creó la playlist)" if dry_run else "No hay temas para crear la playlist.")
         return res, uris, None
