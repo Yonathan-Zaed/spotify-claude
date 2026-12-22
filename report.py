@@ -8,8 +8,8 @@ e = html.escape
 
 # Categorical palette validated for the dark background (fixed order, never cycled)
 PALETTE = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"]
-ACC = "#9887ef"          # single-series color
-SURFACE = "#221c3a"
+ACC = "#5cc6f2"          # single-series color
+SURFACE = "#1a2a3c"
 WEEKDAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
 
 
@@ -29,33 +29,43 @@ def _avatar(name: str, url: str, size: int = 44) -> str:
 
 # ---------- Charts ----------
 
-def bump_chart(rows: list) -> str:
-    """How this month's top 8 artists moved compared with 6 months and a year ago."""
-    if not rows:
+def bump_chart(b: dict) -> str:
+    """Where this month's top 8 artists were in each previous column (months, or Spotify's periods)."""
+    rows, cols = b["rows"], b["cols"]
+    if not rows or len(cols) < 2:
         return ""
-    W, H, top_n = 660, 360, 10
-    xs = [70, 250, 430]
+    W, top_n = 660, 10
+    H = 34 + top_n * 28 + 30
+    x0, x1 = 70, 430
+    xs = [x0 + (x1 - x0) * j / (len(cols) - 1) for j in range(len(cols))]
     y = lambda r: 34 + (r - 1) * 28 if r and r <= top_n else 34 + top_n * 28 + 10
     out_y = y(None)
-    parts = [f"<line x1='{xs[0]}' x2='{xs[2]}' y1='{out_y}' y2='{out_y}' class='grid' stroke-dasharray='2 4'/>",
-             f"<text x='{xs[0] - 14}' y='{out_y + 4}' class='axis' text-anchor='end'>+10</text>"]
+    parts = [f"<line x1='{x0}' x2='{x1}' y1='{out_y}' y2='{out_y}' class='grid' stroke-dasharray='2 4'/>",
+             f"<text x='{x0 - 14}' y='{out_y + 4}' class='axis' text-anchor='end'>+10</text>"]
     for r in range(1, top_n + 1):
-        parts.append(f"<text x='{xs[0] - 14}' y='{y(r) + 4}' class='axis' text-anchor='end'>#{r}</text>")
-    for x, label in zip(xs, ["Hace un año", "Hace 6 meses", "Este mes"]):
-        parts.append(f"<text x='{x}' y='14' class='axis' text-anchor='middle'>{label}</text>")
+        parts.append(f"<text x='{x0 - 14}' y='{y(r) + 4}' class='axis' text-anchor='end'>#{r}</text>")
+    for x, c in zip(xs, cols):
+        parts.append(f"<text x='{x:.0f}' y='14' class='axis' text-anchor='middle'>{e(c['label'])}</text>")
     for i, row in enumerate(rows):
-        c = PALETTE[i % len(PALETTE)]
-        rk = row["ranks"]
-        for j in range(2):
-            dashed = "" if (rk[j] and rk[j] <= top_n and rk[j + 1] and rk[j + 1] <= top_n) else " stroke-dasharray='4 4'"
-            parts.append(f"<line x1='{xs[j]}' y1='{y(rk[j])}' x2='{xs[j + 1]}' y2='{y(rk[j + 1])}' "
-                         f"stroke='{c}' stroke-width='2.5' stroke-linecap='round'{dashed}/>")
-        for j, per in enumerate(["hace un año", "hace 6 meses", "este mes"]):
-            tip = f"{row['artist']}: " + (f"#{rk[j]} {per}" if rk[j] else f"fuera del top 50 {per}")
-            parts.append(f"<circle cx='{xs[j]}' cy='{y(rk[j])}' r='6' fill='{c}' stroke='{SURFACE}' "
+        color = PALETTE[i % len(PALETTE)]
+        rk, pl = row["ranks"], row.get("plays")
+        for j in range(len(cols) - 1):
+            inside = rk[j] and rk[j] <= top_n and rk[j + 1] and rk[j + 1] <= top_n
+            parts.append(f"<line x1='{xs[j]:.0f}' y1='{y(rk[j])}' x2='{xs[j + 1]:.0f}' y2='{y(rk[j + 1])}' "
+                         f"stroke='{color}' stroke-width='2.5' stroke-linecap='round'"
+                         f"{'' if inside else ' stroke-dasharray=\'4 4\''}/>")
+        for j, c in enumerate(cols):
+            if rk[j]:
+                tip = f"{row['artist']}: #{rk[j]} {c['full']}"
+                if pl:
+                    tip += f" ({pl[j]} reproducciones)"
+            else:
+                tip = f"{row['artist']}: " + ("no lo escuchaste " if pl else "fuera del top 50 ") + c["full"]
+            parts.append(f"<circle cx='{xs[j]:.0f}' cy='{y(rk[j])}' r='6' fill='{color}' stroke='{SURFACE}' "
                          f"stroke-width='2' data-tip='{e(tip)}'/>")
-        parts.append(f"<text x='{xs[2] + 14}' y='{y(rk[2]) + 4}' class='lbl'>{e(row['artist'][:24])}</text>")
-    return f"<svg viewBox='0 0 {W} {H}' class='chart bump' role='img' aria-label='Movimiento de tus artistas en el ranking'>{''.join(parts)}</svg>"
+        parts.append(f"<text x='{xs[-1] + 14:.0f}' y='{y(rk[-1]) + 4}' class='lbl'>{e(row['artist'][:24])}</text>")
+    return (f"<svg viewBox='0 0 {W} {H}' class='chart bump' role='img' "
+            f"aria-label='Cómo se movieron tus artistas en el ranking'>{''.join(parts)}</svg>")
 
 
 def year_dots(items: list) -> str:
@@ -83,7 +93,7 @@ def year_dots(items: list) -> str:
         if yr % 10 == 0 or ((yr == y0 or yr == y1) and not near_decade):
             parts.append(f"<text x='{cx(yr)}' y='{base + 20}' class='axis' text-anchor='middle'>{yr}</text>")
     med = median(ys)
-    parts.append(f"<line x1='{cx(med)}' x2='{cx(med)}' y1='8' y2='{base}' stroke='#f4f0ff' "
+    parts.append(f"<line x1='{cx(med)}' x2='{cx(med)}' y1='8' y2='{base}' stroke='#f0f7ff' "
                  f"stroke-opacity='.35' stroke-dasharray='3 4'/>"
                  f"<text x='{cx(med) + 6}' y='16' class='axis'>mediana: {int(med)}</text>")
     for yr, its in by_year.items():
@@ -197,7 +207,7 @@ def stacked_bar(items: list) -> str:
     return f"<div class='stack'>{segs}</div><ul class='legend row'>{legend}</ul>"
 
 
-HIT_COLORS = {"liked": "#338ced", "pending": "#4d4578", "disliked": "#e76624"}
+HIT_COLORS = {"liked": "#338ced", "pending": "#415d7c", "disliked": "#e76624"}
 HIT_LABELS = {"liked": "Te gustaron", "pending": "Sin reacción todavía", "disliked": "Las sacaste"}
 
 
@@ -229,10 +239,6 @@ def hit_rate(weeks: list) -> str:
 
 def render(data: dict, s: dict, ai, playlist_url, playlist_name: str) -> str:
     A, T = data["artists"], data["tracks"]
-    photos = {}
-    for p in A.values():
-        for a in p:
-            photos.setdefault(a["name"], (_img(a, small=True), _img(a)))
 
     # Hero: #1 artist and track of the month
     star = (A["short_term"] or A["medium_term"] or [{}])[0]
@@ -260,26 +266,8 @@ def render(data: dict, s: dict, ai, playlist_url, playlist_name: str) -> str:
                   "Cerca de 50 = escuchás muy variado"))
     tiles.append(("%", s["concentration"], "de tu top es de tus 5 artistas favoritos",
                   "Cuánto dependés de tus favoritos"))
-    tiles.append(("%", s["feats"], "de tus temas son colaboraciones", "Temas con más de un artista"))
     tiles_html = "".join(f"<div class='tile'><b>{v}<small>{u}</small></b><span>{e(t)}</span><em>{e(h)}</em></div>"
                          for u, v, t, h in tiles)
-
-    # Movers
-    def mover(m, up):
-        before = f"#{m['before']}" if m["before"] else "fuera"
-        now = f"#{m['now']}" if m["now"] else "fuera"
-        arrow = "▲" if up else "▼"
-        return (f"<li>{_avatar(m['artist'], photos.get(m['artist'], ('', ''))[0], 36)}<span>{e(m['artist'])}</span>"
-                f"<b class='{'up' if up else 'down'}'>{arrow} {before} → {now}</b></li>")
-    rising = "".join(mover(m, True) for m in s["rising"]) or "<li class='muted'>Nadie pegó un salto grande.</li>"
-    falling = "".join(mover(m, False) for m in s["falling"]) or "<li class='muted'>Tus favoritos siguen firmes.</li>"
-
-    # Loyal / newcomers / forgotten
-    def people(names, cap=6):
-        lis = "".join(f"<li>{_avatar(n, photos.get(n, ('', ''))[0], 40)}<span>{e(n)}</span></li>" for n in names[:cap])
-        if len(names) > cap:
-            lis += f"<li class='more' data-tip='{e(', '.join(names[cap:]))}'>+{len(names) - cap} más</li>"
-        return lis or "<li class='muted'>Nadie por acá.</li>"
 
     # Profile (Claude)
     if ai:
@@ -316,6 +304,12 @@ def render(data: dict, s: dict, ai, playlist_url, playlist_name: str) -> str:
         profile_html = ("<section class='card'><p class='muted'>Corré <code>python wrapped.py</code> sin "
                        "<code>--no-claude</code> para ver tu perfil sonoro, géneros, idiomas y recomendaciones.</p></section>")
         claude_html = ""
+
+    bump_note = ("Tu top 8 de artistas de este mes y en qué puesto estuvieron cada mes, según lo que escuchaste. "
+                 "Pasá el mouse por los puntos para ver las reproducciones."
+                 if s["bump"]["monthly"] else
+                 "Tu top 8 de artistas de este mes y dónde estaban antes, según Spotify. Cuando juntes 2 meses "
+                 "de historial, este gráfico pasa a mostrar tu ranking mes a mes.")
 
     # Listening clock
     range_txt = f"{s['plays']} reproducciones" + (f", del {s['range'][0]} al {s['range'][1]}" if s["range"] else "")
@@ -357,13 +351,8 @@ def render(data: dict, s: dict, ai, playlist_url, playlist_name: str) -> str:
 
 <section class="card">
   <h3>Cómo se movió tu ranking</h3>
-  <p class="note">Tu top 8 de artistas de este mes y dónde estaban antes. Pasá el mouse por los puntos.</p>
+  <p class="note">{e(bump_note)}</p>
   <div class="scroll">{bump_chart(s['bump'])}</div>
-</section>
-
-<section class="grid g2">
-  <div class="card"><h3>En subida</h3><ul class="people">{rising}</ul></div>
-  <div class="card"><h3>En bajada</h3><ul class="people">{falling}</ul></div>
 </section>
 
 {profile_html}
@@ -372,12 +361,6 @@ def render(data: dict, s: dict, ai, playlist_url, playlist_name: str) -> str:
   <h3>Tu música en el tiempo</h3>
   <p class="note">Cada punto es un tema de tu top de los últimos 6 meses, en el año en que salió</p>
   <div class="scroll" data-end>{year_dots(s['years'])}</div>
-</section>
-
-<section class="grid g3">
-  <div class="card"><h3>Fieles</h3><p class="note">En tu top del mes, del semestre y del año</p><ul class="people">{people(s['loyal'])}</ul></div>
-  <div class="card"><h3>Recién llegados</h3><p class="note">Aparecieron este mes</p><ul class="people">{people(s['newcomers'])}</ul></div>
-  <div class="card"><h3>Olvidados</h3><p class="note">Top del año que dejaste de escuchar</p><ul class="people">{people(s['forgotten'])}</ul></div>
 </section>
 
 <section class="card">
@@ -402,10 +385,10 @@ def render(data: dict, s: dict, ai, playlist_url, playlist_name: str) -> str:
 
 
 CSS = """
-:root{--bg:#17122b;--surface:#221c3a;--raised:#2d2650;--line:#3a3263;--text:#f4f0ff;--muted:#a79fc9;
---acc:#9887ef;--hot:#e24d8b;--up:#0aac23;--down:#eb6263;color-scheme:dark}
+:root{--bg:#101e2d;--surface:#1a2a3c;--raised:#233953;--line:#2e4967;--text:#f0f7ff;--muted:#9cb2cc;
+--acc:#5cc6f2;--grad:linear-gradient(135deg,#4d8cf4,#5fd8f5);--hot:#e24d8b;--up:#0aac23;--down:#eb6263;color-scheme:dark}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 Figtree,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+body{margin:0;background:linear-gradient(180deg,#14304d 0,var(--bg) 640px) no-repeat,var(--bg);color:var(--text);font:16px/1.5 Figtree,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 main{max-width:1040px;margin:auto;padding:28px 20px 60px}
 h1,h2,h3,h4,.tile b,.big-in{font-family:'Bricolage Grotesque',Figtree,sans-serif}
 h3{font-size:20px;margin:0 0 2px;font-weight:700}h4{margin:0 0 10px;font-size:15px;color:var(--muted);font-weight:600}
@@ -415,7 +398,7 @@ code{background:var(--raised);padding:1px 6px;border-radius:6px;font-size:14px}
 .top{display:flex;justify-content:space-between;font-weight:600;margin-bottom:22px}
 
 .hero{display:grid;grid-template-columns:minmax(0,360px) 1fr;gap:36px;align-items:end;margin-bottom:28px}
-.duo{aspect-ratio:1;border-radius:28px 28px 28px 120px;overflow:hidden;background:linear-gradient(150deg,var(--acc),var(--hot))}
+.duo{aspect-ratio:1;border-radius:28px 28px 28px 120px;overflow:hidden;background:var(--grad)}
 .duo img{width:100%;height:100%;object-fit:cover;filter:grayscale(1) contrast(1.15);mix-blend-mode:multiply;display:block}
 .hero-text h1{font-size:clamp(48px,9vw,104px);line-height:.92;margin:6px 0 26px;font-weight:800;letter-spacing:-.03em;overflow-wrap:anywhere}
 .song{display:flex;gap:14px;align-items:center;background:var(--surface);border-radius:16px;padding:12px 16px;max-width:460px}
@@ -424,11 +407,11 @@ code{background:var(--raised);padding:1px 6px;border-radius:6px;font-size:14px}
 
 .read{margin:8px 0 30px;max-width:760px}
 .read h2{font-size:clamp(26px,4vw,38px);line-height:1.1;margin:0 0 10px;font-weight:700}
-.read p{font-size:18px;color:#d9d2f2;margin:0}
+.read p{font-size:18px;color:#d0e1f4;margin:0}
 
-.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:14px}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:14px}
 .tile{background:var(--surface);border-radius:18px;padding:18px;display:flex;flex-direction:column}
-.tile b{font-size:52px;line-height:1;font-weight:800;color:var(--acc)}
+.tile b{font-size:52px;line-height:1;font-weight:800;color:var(--acc);background:var(--grad);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;align-self:flex-start}
 .tile b small{font-size:22px;margin-left:4px;font-weight:700}
 .tile span{margin-top:8px;font-weight:600}.tile em{font-style:normal;color:var(--muted);font-size:13px;margin-top:6px}
 
@@ -473,20 +456,20 @@ code{background:var(--raised);padding:1px 6px;border-radius:6px;font-size:14px}
 .hit-rows li{display:grid;grid-template-columns:76px 1fr 40px;gap:10px;align-items:center;font-size:14px}
 .hit-rows span{color:var(--muted)}.hit-rows b{text-align:right}.hit-rows .stack{height:12px;cursor:pointer}
 .signature b{display:block;font-family:'Bricolage Grotesque',sans-serif;font-size:30px;line-height:1.1;margin-top:6px}
-.signature span{color:var(--acc);font-weight:600}.signature p{color:#d9d2f2}
+.signature span{color:var(--acc);font-weight:600}.signature p{color:#d0e1f4}
 
 .when{display:grid;grid-template-columns:300px 1fr;gap:30px;align-items:center}
 .weekdays{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;height:150px}
 .wd{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;gap:6px;cursor:pointer}
-.wd i{display:block;width:100%;max-width:34px;background:var(--acc);border-radius:4px 4px 0 0}
+.wd i{display:block;width:100%;max-width:34px;background:linear-gradient(0deg,#4d8cf4,#5fd8f5);border-radius:4px 4px 0 0}
 .wd small{color:var(--muted)}
-.fact{margin:18px 0 0;color:#d9d2f2}
+.fact{margin:18px 0 0;color:#d0e1f4}
 
 .obs{padding-left:18px;margin:0;display:grid;grid-template-columns:1fr 1fr;gap:10px 32px}
 .recs{padding-left:24px;margin:0;display:grid;grid-template-columns:1fr 1fr;gap:14px 32px}
 .recs li::marker{color:var(--muted)}.recs b{display:block}.recs span{color:var(--acc);font-size:14px;font-weight:600}
 .recs p{margin:2px 0 0;color:var(--muted);font-size:14px}
-.btn{display:inline-block;background:var(--acc);color:#17122b;font-weight:700;padding:10px 18px;border-radius:999px;text-decoration:none}
+.btn{display:inline-block;background:var(--grad);color:#101e2d;font-weight:700;padding:10px 18px;border-radius:999px;text-decoration:none}
 .btn:focus-visible,.tabs button:focus-visible{outline:2px solid var(--text);outline-offset:2px}
 
 .tabs-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
@@ -501,12 +484,12 @@ code{background:var(--raised);padding:1px 6px;border-radius:6px;font-size:14px}
 .tracks div span{color:var(--muted);font-size:14px}
 footer{text-align:center;margin-top:30px;font-size:14px}
 
-.tip{position:fixed;z-index:9;pointer-events:none;background:#f4f0ff;color:#17122b;font-size:13px;font-weight:600;
+.tip{position:fixed;z-index:9;pointer-events:none;background:#f0f7ff;color:#101e2d;font-size:13px;font-weight:600;
 padding:6px 10px;border-radius:8px;max-width:280px;box-shadow:0 6px 20px rgba(0,0,0,.35)}
 
 @media(max-width:820px){
  .hero{grid-template-columns:1fr;gap:20px}.duo{max-width:320px}
- .tiles{grid-template-columns:1fr 1fr}.g2,.g3{grid-template-columns:1fr}
+ .tiles{grid-template-columns:1fr 1fr}.tile:first-child{grid-column:1/-1}.g2,.g3{grid-template-columns:1fr}
  .when{grid-template-columns:1fr}.tracks,.obs,.recs{grid-template-columns:1fr}.tile b{font-size:42px}
 }
 /* PDF/print: show all 3 top-10 tabs and no animations */

@@ -110,6 +110,45 @@ def _rank(items: list) -> dict:
     return {a["name"]: i + 1 for i, a in enumerate(items)}
 
 
+MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre",
+          "octubre", "noviembre", "diciembre"]
+MIN_MONTH_PLAYS = 30    # a month needs at least this many saved plays to get its own column
+
+
+def ranking_evolution(hist: list, A: dict, months: int = 6, n: int = 8) -> dict:
+    """Month-by-month artist ranking from the saved listening history. This month's top 8 artists and
+    their position in each previous month. Until there are 2+ months of history, falls back to
+    Spotify's own periods (a year ago / 6 months / this month)."""
+    plays, counts = Counter(), {}
+    for h in hist:
+        d = _local(h["played_at"])
+        key = (d.year, d.month)
+        plays[key] += 1
+        c = counts.setdefault(key, Counter())
+        for a in h["track"].split(" - ", 1)[0].split(", "):
+            c[a.strip()] += 1
+    keys = [k for k in sorted(counts) if plays[k] >= MIN_MONTH_PLAYS][-months:]
+    if len(keys) >= 2:
+        order = {k: sorted(counts[k].items(), key=lambda x: (-x[1], x[0])) for k in keys}
+        ranks = {k: {a: i + 1 for i, (a, _) in enumerate(order[k])} for k in keys}
+        multi_year = len({y for y, _ in keys}) > 1
+        today = date.today()
+        cols = []
+        for y, m in keys:
+            label = MONTHS[m - 1][:3].capitalize() + (f" {y % 100:02d}" if multi_year else "")
+            full = MONTHS[m - 1] + (" (hasta hoy)" if (y, m) == (today.year, today.month) else "")
+            cols.append({"label": label, "full": f"en {full}"})
+        rows = [{"artist": a, "ranks": [ranks[k].get(a) for k in keys], "plays": [counts[k].get(a, 0) for k in keys]}
+                for a, _ in order[keys[-1]][:n]]
+        return {"monthly": True, "cols": cols, "rows": rows}
+    r_month, r_6m, r_year = _rank(A["short_term"]), _rank(A["medium_term"]), _rank(A["long_term"])
+    return {"monthly": False,
+            "cols": [{"label": "Hace un año", "full": "hace un año"}, {"label": "Hace 6 meses", "full": "hace 6 meses"},
+                     {"label": "Este mes", "full": "este mes"}],
+            "rows": [{"artist": a["name"], "ranks": [r_year.get(a["name"]), r_6m.get(a["name"]), r_month.get(a["name"])],
+                      "plays": None} for a in A["short_term"][:n]]}
+
+
 def stats(data: dict) -> dict:
     A, T = data["artists"], data["tracks"]
     top6 = T["medium_term"]
@@ -128,8 +167,6 @@ def stats(data: dict) -> dict:
 
     # Rankings per period (for the bump chart and movers)
     r_month, r_6m, r_year = _rank(A["short_term"]), _rank(A["medium_term"]), _rank(A["long_term"])
-    bump = [{"artist": a["name"], "ranks": [r_year.get(a["name"]), r_6m.get(a["name"]), r_month.get(a["name"])]}
-            for a in A["short_term"][:8]]
     rising = sorted(
         [{"artist": n, "before": r_year.get(n), "now": r}
          for n, r in r_month.items() if r <= 20 and (r_year.get(n) or 99) - r >= 5],
@@ -156,7 +193,7 @@ def stats(data: dict) -> dict:
         "top_count": len(top6),
         "concentration": concentration,
         "feats": feats,
-        "bump": bump,
+        "bump": ranking_evolution(data["history"], A),
         "rising": rising,
         "falling": falling,
         "loyal": [a for a in a_short if a in a_long and a in a_med][:10],

@@ -45,7 +45,7 @@ def wrapped_mail(info: dict) -> tuple[str, str, str]:
     lines += ["", "El reporte completo también va adjunto en PDF."]
 
     def button(url, label, primary):
-        colors = "background:#9887ef;color:#17122b" if primary else "background:#2d2650;color:#f4f0ff"
+        colors = "background:#5cc6f2;background-image:linear-gradient(135deg,#4d8cf4,#5fd8f5);color:#101e2d" if primary else "background:#233953;color:#f0f7ff"
         return (f"<a href='{e(url)}' style='{colors};display:inline-block;margin:0 8px 10px 0;padding:12px 20px;"
                 f"border-radius:999px;text-decoration:none;font-weight:700'>{label}</a>")
 
@@ -55,16 +55,16 @@ def wrapped_mail(info: dict) -> tuple[str, str, str]:
     if info.get("playlist_url"):
         buttons += button(info["playlist_url"], "Escuchar los descubrimientos", not info.get("report_url"))
     buttons = f"<p style='margin:24px 0 14px'>{buttons}</p>" if buttons else ""
-    body = f"""<div style="background:#17122b;padding:28px 0;font-family:Segoe UI,Helvetica,Arial,sans-serif">
-<div style="max-width:560px;margin:auto;background:#221c3a;border-radius:20px;padding:28px;color:#f4f0ff">
-<p style="color:#a79fc9;margin:0 0 6px">Tu Wrapped de la semana</p>
+    body = f"""<div style="background:#101e2d;padding:28px 0;font-family:Segoe UI,Helvetica,Arial,sans-serif">
+<div style="max-width:560px;margin:auto;background:#1a2a3c;border-radius:20px;padding:28px;color:#f0f7ff">
+<p style="color:#9cb2cc;margin:0 0 6px">Tu Wrapped de la semana</p>
 <h1 style="margin:0 0 12px;font-size:26px;line-height:1.15">{e(title)}</h1>
-<p style="color:#d9d2f2;font-size:16px;line-height:1.5;margin:0 0 20px">{e(summary)}</p>
-<table style="width:100%;border-collapse:collapse;color:#f4f0ff;font-size:15px">
-<tr><td style="color:#a79fc9;padding:6px 0">Artista del mes</td><td style="text-align:right;font-weight:700">{e(info.get('artist') or '—')}</td></tr>
-<tr><td style="color:#a79fc9;padding:6px 0">Tema del mes</td><td style="text-align:right;font-weight:700">{e(info.get('track') or '—')}</td></tr>
+<p style="color:#d0e1f4;font-size:16px;line-height:1.5;margin:0 0 20px">{e(summary)}</p>
+<table style="width:100%;border-collapse:collapse;color:#f0f7ff;font-size:15px">
+<tr><td style="color:#9cb2cc;padding:6px 0">Artista del mes</td><td style="text-align:right;font-weight:700">{e(info.get('artist') or '—')}</td></tr>
+<tr><td style="color:#9cb2cc;padding:6px 0">Tema del mes</td><td style="text-align:right;font-weight:700">{e(info.get('track') or '—')}</td></tr>
 </table>
 {buttons}
-<p style="color:#a79fc9;font-size:14px;margin:0">El reporte completo también va adjunto en PDF.</p>
+<p style="color:#9cb2cc;font-size:14px;margin:0">El reporte completo también va adjunto en PDF.</p>
 </div></div>"""
     return subject, "\n".join(lines), body
