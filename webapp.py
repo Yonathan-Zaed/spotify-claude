@@ -28,6 +28,7 @@ from spotipy.cache_handler import MemoryCacheHandler
 from starlette.middleware.sessions import SessionMiddleware
 
 import web_ui
+from i18n import norm, t, use_lang
 from common import SpotifyAuthNeeded, calls_today, get_spotify, spotify_oauth, total_spent
 from storage import get_store, load_profile, save_profile, user_workspace
 
@@ -72,7 +73,7 @@ _lock = threading.Lock()
 _pool = ThreadPoolExecutor(max_workers=2)
 
 
-def _submit(uid: str, kind: str, fn) -> str:
+def _submit(uid: str, kind: str, fn, task_lang: str = "es") -> str:
     task_id = uuid.uuid4().hex
     task = {"uid": uid, "kind": kind, "status": "queued", "log": [], "result": None, "error": None,
             "login": False, "created": time.time()}
@@ -84,17 +85,18 @@ def _submit(uid: str, kind: str, fn) -> str:
     def run():
         sys.stdout.local.buf = task["log"]
         task["status"] = "running"
-        try:
-            task["result"] = fn()
-            task["status"] = "done"
-        except SpotifyAuthNeeded:
-            task.update(status="error", login=True,
-                        error="Spotify pidió que vuelvas a iniciar sesión.")
-        except Exception as ex:
-            print(traceback.format_exc(), file=sys.__stderr__)
-            task.update(status="error", error=f"Algo falló: {ex}")
-        finally:
-            sys.stdout.local.buf = None
+        with use_lang(task_lang):
+            try:
+                task["result"] = fn()
+                task["status"] = "done"
+            except SpotifyAuthNeeded:
+                task.update(status="error", login=True,
+                            error=t("Spotify pidió que vuelvas a iniciar sesión.", "Spotify asked you to sign in again."))
+            except Exception as ex:
+                print(traceback.format_exc(), file=sys.__stderr__)
+                task.update(status="error", error=t("Algo falló: ", "Something failed: ") + str(ex))
+            finally:
+                sys.stdout.local.buf = None
 
     _pool.submit(run)
     return task_id
@@ -110,13 +112,21 @@ def _uid(request: Request) -> str | None:
     return request.session.get("uid")
 
 
+def _lang(request: Request, profile: dict | None = None) -> str:
+    """The user's chosen language: profile when logged in, else the session (default Spanish)."""
+    if profile is None and _uid(request):
+        profile = load_profile(store, _uid(request))
+    return norm((profile or {}).get("lang") or request.session.get("lang"))
+
+
 def _api_guard(request: Request):
     """Logged in + header that a cross-site form can't send (basic CSRF protection)."""
     uid = _uid(request)
-    if not uid:
-        return None, JSONResponse({"error": "Tenés que iniciar sesión.", "login": True}, 401)
-    if request.headers.get("x-requested-with") != "fetch":
-        return None, JSONResponse({"error": "Pedido inválido."}, 400)
+    with use_lang(request.session.get("lang")):
+        if not uid:
+            return None, JSONResponse({"error": t("Tenés que iniciar sesión.", "You need to sign in."), "login": True}, 401)
+        if request.headers.get("x-requested-with") != "fetch":
+            return None, JSONResponse({"error": t("Pedido inválido.", "Invalid request.")}, 400)
     return uid, None
 
 
@@ -137,12 +147,14 @@ def _all_spend() -> float:
 def home(request: Request):
     uid = _uid(request)
     if not uid:
-        return web_ui.landing(OWNER_NAME, request.session.pop("flash", ""))
+        with use_lang(_lang(request)):
+            return web_ui.landing(OWNER_NAME, request.session.pop("flash", ""))
     profile = load_profile(store, uid)
     reports = sorted((r for r in store.list(uid, "reports") if REPORT_NAME.match(r)), reverse=True)
     ctx = {"profile": profile, "reports": reports, "calls_left": _limit_left(uid, profile),
            "total_spend": _all_spend() if profile.get("owner") else None}
-    return web_ui.dashboard(ctx)
+    with use_lang(_lang(request, profile)):
+        return web_ui.dashboard(ctx)
 
 
 @app.get("/login")
@@ -157,7 +169,9 @@ def login(request: Request, next: str = "/"):
 @app.get("/callback")
 def callback(request: Request, code: str = "", state: str = "", error: str = ""):
     if error or not code or state != request.session.pop("oauth_state", None):
-        request.session["flash"] = "No se pudo iniciar sesión con Spotify. Probá de nuevo."
+        with use_lang(request.session.get("lang")):
+            request.session["flash"] = t("No se pudo iniciar sesión con Spotify. Probá de nuevo.",
+                                         "Couldn't sign in with Spotify. Please try again.")
         return RedirectResponse("/")
     oauth = spotify_oauth(headless=True, cache_handler=MemoryCacheHandler())
     token = oauth.get_access_token(code, as_dict=True, check_cache=False)
@@ -166,7 +180,8 @@ def callback(request: Request, code: str = "", state: str = "", error: str = "")
         me = sp.current_user()
     except spotipy.SpotifyException as ex:
         if ex.http_status == 403:  # not in the app's allowlist (Development Mode)
-            return HTMLResponse(web_ui.not_allowed(OWNER_NAME), 403)
+            with use_lang(request.session.get("lang")):
+                return HTMLResponse(web_ui.not_allowed(OWNER_NAME), 403)
         raise
     uid = me["id"]
     store.write(uid, ".spotify_cache", json.dumps(token).encode())
@@ -174,6 +189,8 @@ def callback(request: Request, code: str = "", state: str = "", error: str = "")
     images = me.get("images") or []
     profile.update(display_name=me.get("display_name") or uid, needs_login=False,
                    image=images[0]["url"] if images else None)
+    if not profile.get("lang") and request.session.get("lang"):
+        profile["lang"] = norm(request.session["lang"])   # keep what they picked before signing in
     save_profile(store, uid, profile)
     request.session["uid"] = uid
     return RedirectResponse(request.session.pop("next", "/"))
@@ -192,7 +209,9 @@ def report(request: Request, name: str):
         return RedirectResponse(f"/login?next=/reports/{name}")
     data = store.read(uid, f"reports/{name}") if REPORT_NAME.match(name) else None
     if data is None:
-        return HTMLResponse(web_ui.page("No encontrado", "<p>Ese reporte no existe.</p>"), 404)
+        with use_lang(_lang(request)):
+            return HTMLResponse(web_ui.page(t("No encontrado", "Not found"),
+                                            f"<p>{t('Ese reporte no existe.', 'That report does not exist.')}</p>"), 404)
     return HTMLResponse(data.decode("utf-8"))
 
 
@@ -220,12 +239,16 @@ def _start(request: Request, kind: str, work):
     if err:
         return err
     profile = load_profile(store, uid)
-    if _busy(uid):
-        return JSONResponse({"error": "Ya hay algo en marcha, esperá a que termine."}, 409)
-    left = _limit_left(uid, profile)
-    if left is not None and left <= 0:
-        return JSONResponse({"error": f"Llegaste al límite de {DAILY_LIMIT} usos de IA por hoy. Mañana se renueva."}, 429)
-    return {"task_id": _submit(uid, kind, lambda: work(uid))}
+    task_lang = _lang(request, profile)
+    with use_lang(task_lang):
+        if _busy(uid):
+            return JSONResponse({"error": t("Ya hay algo en marcha, esperá a que termine.",
+                                            "Something is already running, wait for it to finish.")}, 409)
+        left = _limit_left(uid, profile)
+        if left is not None and left <= 0:
+            return JSONResponse({"error": t(f"Llegaste al límite de {DAILY_LIMIT} usos de IA por hoy. Mañana se renueva.",
+                                            f"You reached today's limit of {DAILY_LIMIT} AI uses. It resets tomorrow.")}, 429)
+    return {"task_id": _submit(uid, kind, lambda: work(uid), task_lang)}
 
 
 @app.post("/api/wrapped")
@@ -236,7 +259,7 @@ def api_wrapped(request: Request):
             info = wrapped.generate(use_claude=True, playlist=True, sp=get_spotify(headless=True))
             name = info["path"].name
             store.write(uid, f"reports/{name}", info["path"].read_bytes(), "text/html; charset=utf-8")
-        return {"label": "Ver mi Wrapped", "url": f"/reports/{name}", "reload": True}
+        return {"label": t("Ver mi Wrapped", "See my Wrapped"), "url": f"/reports/{name}", "reload": True}
     return _start(request, "wrapped", work)
 
 
@@ -247,25 +270,26 @@ async def api_playlist(request: Request):
     n = max(5, min(50, int(body.get("n") or 25)))
     use_taste = bool(body.get("use_taste", True))
     if not text:
-        return JSONResponse({"error": "Escribí qué querés escuchar."}, 400)
+        with use_lang(_lang(request)):
+            return JSONResponse({"error": t("Escribí qué querés escuchar.", "Write what you want to listen to.")}, 400)
 
     def work(uid):
         import mood_playlist
         with user_workspace(store, uid):
             _, _, url = mood_playlist.build(text, n, use_taste=use_taste, sp=get_spotify(headless=True))
         if not url:
-            raise RuntimeError("No encontré temas para esa playlist.")
-        return {"label": "Abrir en Spotify", "url": url}
+            raise RuntimeError(t("No encontré temas para esa playlist.", "I couldn't find tracks for that playlist."))
+        return {"label": t("Abrir en Spotify", "Open in Spotify"), "url": url}
     return _start(request, "playlist", work)
 
 
 @app.get("/api/tasks/{task_id}")
 def api_task(request: Request, task_id: str):
-    t = TASKS.get(task_id)
-    if not t or t["uid"] != _uid(request):
-        return JSONResponse({"error": "No existe"}, 404)
-    return {"status": t["status"], "log": "".join(t["log"])[-6000:], "result": t["result"],
-            "error": t["error"], "login": t["login"]}
+    task = TASKS.get(task_id)
+    if not task or task["uid"] != _uid(request):
+        return JSONResponse({"error": "Not found"}, 404)
+    return {"status": task["status"], "log": "".join(task["log"])[-6000:], "result": task["result"],
+            "error": task["error"], "login": task["login"]}
 
 
 @app.post("/api/settings")
@@ -276,9 +300,27 @@ async def api_settings(request: Request):
     body = await request.json()
     email = str(body.get("email", "")).strip()[:200]
     weekly = bool(body.get("weekly_email"))
-    if weekly and not EMAIL.match(email):
-        return JSONResponse({"error": "Poné un mail válido para recibir el Wrapped."}, 400)
     profile = load_profile(store, uid)
+    if weekly and not EMAIL.match(email):
+        with use_lang(_lang(request, profile)):
+            return JSONResponse({"error": t("Poné un mail válido para recibir el Wrapped.",
+                                            "Enter a valid email to get the Wrapped.")}, 400)
     profile.update(email=email or None, weekly_email=weekly)
     save_profile(store, uid, profile)
     return {"ok": True}
+
+
+@app.post("/api/lang")
+async def api_lang(request: Request):
+    """Language toggle. Works signed out too (kept in the session) and is saved to the profile when signed in."""
+    if request.headers.get("x-requested-with") != "fetch":
+        return JSONResponse({"error": "Invalid request."}, 400)
+    body = await request.json()
+    value = norm(body.get("lang"))
+    request.session["lang"] = value
+    uid = _uid(request)
+    if uid:
+        profile = load_profile(store, uid)
+        profile["lang"] = value
+        save_profile(store, uid, profile)
+    return {"ok": True, "lang": value}

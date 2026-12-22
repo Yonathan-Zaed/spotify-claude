@@ -9,6 +9,7 @@ import argparse
 
 from common import (ask_claude_json, create_playlist, find_track, fmt_duration, fmt_track,
                     get_claude, get_spotify, taste_profile)
+from i18n import claude_language, t
 
 SCHEMA = {
     "type": "object",
@@ -35,7 +36,7 @@ SYSTEM = (
     "(exact artist and title, as they appear on Spotify). The request can be a mood, "
     "an activity, an era, a genre, a person, a movie or any topic: interpret it with what you know. "
     "Take care of the order: give the playlist an arc and don't put the same artist back to back. "
-    "Write the playlist name and description in Rioplatense Spanish."
+    "Write the playlist name and description in {language}."
 )
 
 
@@ -52,20 +53,21 @@ def build(request: str, n: int = 25, use_taste: bool = True, dry_run: bool = Fal
     # Ask for extra tracks because some won't be found on Spotify
     asked = n + 10
     # (the extra candidates are an internal detail: the user only cares about the n they asked for)
-    print(f"Armando una playlist de {n} temas para: «{request}»...")
+    print(t(f"Armando una playlist de {n} temas para: «{request}»...",
+            f"Building a {n}-track playlist for: «{request}»..."))
     res = ask_claude_json(
-        claude, SYSTEM,
+        claude, SYSTEM.format(language=claude_language()),
         f"{context}Build a playlist of {asked} tracks for this request: {request}",
         SCHEMA, label="playlist",
     )
 
     uris, seen, missing, total_ms = [], set(), [], 0
-    for t in res["tracks"]:
+    for item in res["tracks"]:
         if len(uris) >= n:
             break
-        track = find_track(sp, t["artist"], t["title"])
+        track = find_track(sp, item["artist"], item["title"])
         if not track:
-            missing.append(f"{t['artist']} - {t['title']}")
+            missing.append(f"{item['artist']} - {item['title']}")
             continue
         if track["uri"] in seen:
             continue
@@ -75,17 +77,18 @@ def build(request: str, n: int = 25, use_taste: bool = True, dry_run: bool = Fal
         print(f"  ✓ {fmt_track(track)}")
 
     if missing:
-        print(f"\nNo encontrados ({len(missing)}): " + "; ".join(missing))
+        print(t(f"\nNo encontrados ({len(missing)}): ", f"\nNot found ({len(missing)}): ") + "; ".join(missing))
 
     length = f" · {fmt_duration(total_ms / 60000)}" if total_ms else ""
-    print(f"\n{res['name']} — {len(uris)} temas{length}\n{res['description']}")
+    print(f"\n{res['name']} — {len(uris)} {t('temas', 'tracks')}{length}\n{res['description']}")
     if dry_run or not uris:
-        print("(dry run: no se creó la playlist)" if dry_run else "No hay temas para crear la playlist.")
+        print(t("(dry run: no se creó la playlist)", "(dry run: no playlist created)") if dry_run
+              else t("No hay temas para crear la playlist.", "No tracks to build the playlist."))
         return res, uris, None
 
-    pl = create_playlist(sp, res["name"], f"{res['description']} · Hecha con Claude", uris)
+    pl = create_playlist(sp, res["name"], f"{res['description']} · {t('Hecha con Claude', 'Made with Claude')}", uris)
     url = pl["external_urls"]["spotify"]
-    print(f"\nPlaylist creada: {url}")
+    print(t(f"\nPlaylist creada: {url}", f"\nPlaylist created: {url}"))
     return res, uris, url
 
 

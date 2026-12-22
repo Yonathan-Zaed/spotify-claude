@@ -23,6 +23,8 @@ import spotipy
 from dotenv import load_dotenv
 from spotipy.oauth2 import SpotifyOauthError, SpotifyOAuth
 
+from i18n import lang, t
+
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
 # Where data lives (token, history, state, usage). In Azure it points to a temp folder.
@@ -158,7 +160,8 @@ def ask_claude_json(claude, system: str, prompt: str, schema: dict,
                 return json.loads(text)
             except json.JSONDecodeError:
                 pass
-        print(f"  (respuesta incompleta de Claude, motivo: {msg.stop_reason}; reintentando...)")
+        print(t(f"  (respuesta incompleta de Claude, motivo: {msg.stop_reason}; reintentando...)",
+                f"  (incomplete answer from Claude, reason: {msg.stop_reason}; retrying...)"))
         max_tokens *= 2
     raise RuntimeError("Claude did not return a complete answer after 2 attempts")
 
@@ -168,7 +171,9 @@ def log_usage(label: str, usage) -> float:
     pin, pout = PRICES.get(CLAUDE_MODEL, PRICES["claude-sonnet-5-5"])
     tin, tout = usage.input_tokens, usage.output_tokens
     usd = (tin * pin + tout * pout) / 1_000_000
-    print(f"  Claude: {tin:,} tokens de entrada + {tout:,} de salida ≈ US$ {usd:.3f}".replace(",", "."))
+    line = t(f"  Claude: {tin:,} tokens de entrada + {tout:,} de salida ≈ US$ {usd:.3f}",
+             f"  Claude: {tin:,} input tokens + {tout:,} output tokens ≈ US$ {usd:.3f}")
+    print(line.replace(",", ".") if lang() == "es" else line)
     usage_file = paths().usage
     new_file = not usage_file.exists()
     with usage_file.open("a", encoding="utf-8") as f:
@@ -226,6 +231,22 @@ SUGGESTIONS = [
     "para el último día de vacaciones", "punk y pop punk de los 2000", "temas instrumentales épicos",
 ]
 
+SUGGESTIONS_EN = [   # same order as SUGGESTIONS, so both languages show the same ideas each week
+    "rainy afternoon, calm but not sad", "for working out, high energy", "80s Argentine rock",
+    "for driving at night", "slow Sunday morning", "pregame with friends before going out",
+    "for focusing while studying, no lyrics", "cumbia for the pregame", "2000s anthems you know by heart",
+    "sad songs to scream along to", "road trip to the coast", "for cooking something nice",
+    "soft indie for working", "Latin pop to dance at home", "lo-fi for reading", "90s movie songs",
+    "for a 5K run", "summer by the pool", "acoustic songs for a quiet night", "electronic to start the day",
+    "90s Spanish-language ballads", "songs that feel like a train ride", "for cleaning the house with energy",
+    "Spanish-language rap", "rock classics everybody knows", "to fall asleep without thinking",
+    "video game soundtracks for focusing", "songs that feel like the end of a movie",
+    "music for dinner with friends", "R&B for the night", "for climbing, high energy",
+    "songs from when I was 15", "modern jazz for a coffee", "happy songs that aren't cheesy",
+    "2010s pop to sing in the car", "folk and guitars for a sunny afternoon", "old-school reggaeton, the good stuff",
+    "for the last day of vacation", "2000s punk and pop punk", "epic instrumental tracks",
+]
+
 
 def weekly_suggestions(n: int = 4, today=None) -> list:
     """The same n suggestions all week, a different set the next week (changes on Mondays)."""
@@ -233,9 +254,10 @@ def weekly_suggestions(n: int = 4, today=None) -> list:
     weeks = ((today or datetime.now()).date() - datetime(2024, 1, 1).date()).days // 7   # 2024-01-01 is a Monday
     per_cycle = len(SUGGESTIONS) // n            # go through the whole list before repeating any idea
     cycle, pos = divmod(weeks, per_cycle)
-    pool = SUGGESTIONS[:]
-    random.Random(cycle).shuffle(pool)
-    return pool[pos * n:(pos + 1) * n]
+    order = list(range(len(SUGGESTIONS)))
+    random.Random(cycle).shuffle(order)
+    texts = SUGGESTIONS_EN if lang() == "en" else SUGGESTIONS
+    return [texts[i] for i in order[pos * n:(pos + 1) * n]]
 
 
 AVG_TRACK_MIN = 3.5  # typical song length, used for duration estimates
@@ -283,10 +305,10 @@ def find_track(sp, artist: str, title: str):
     queries = [f'track:"{title}" artist:"{artist}"', f"{artist} {title}"]
     for q in queries:
         items = sp.search(q=q, type="track", limit=10)["tracks"]["items"]
-        for t in items:
-            artist_names = [_norm(a["name"]) for a in t["artists"]]
+        for item in items:
+            artist_names = [_norm(a["name"]) for a in item["artists"]]
             if any(_norm(artist) in n or n in _norm(artist) for n in artist_names):
-                return t
+                return item
     return None
 
 

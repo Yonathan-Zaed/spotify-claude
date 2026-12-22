@@ -19,10 +19,12 @@ from zoneinfo import ZoneInfo
 from common import (add_unique, ask_claude_json, find_track, fmt_track, get_claude,
                     get_or_create_playlist, get_spotify, paths, top_items)
 import feedback
+from i18n import claude_language, t
 from report import render
 
 TZ = ZoneInfo(os.getenv("TZ_LOCAL", "America/Argentina/Buenos_Aires"))
-DISCOVERIES_NAME = "Descubrimientos de Claude"  # playlist name shown in Spotify
+DISCOVERIES_NAME = "Descubrimientos de Claude"  # playlist name shown in Spotify (Spanish users)
+DISCOVERIES_NAME_EN = "Claude's Discoveries"
 PERIODS = {"short_term": "Last month", "medium_term": "Last 6 months", "long_term": "Last year"}
 # Shown as-is in the report, so they stay in Spanish
 DIMENSIONS = ["Energía", "Melancolía", "Bailable", "Nostalgia", "Romántico", "Explorador"]
@@ -58,9 +60,11 @@ SCHEMA = _pick({
                                        "'why' in one sentence"},
 })
 
-SYSTEM = ("You are a music analyst with a sharp eye and some humor. Write every text value in "
-          "Rioplatense Spanish (Argentina), short and concrete. Base everything on the data only; "
-          "recommendations must be real tracks.")
+def system_prompt() -> str:
+    return ("You are a music analyst with a sharp eye and some humor. Write every text value in "
+            f"{claude_language()}, short and concrete. Base everything on the data only; "
+            "recommendations must be real tracks. The profile 'dimension' values must be exactly the given "
+            "enum values, whatever the language.")
 
 
 # ---------- Data ----------
@@ -110,12 +114,13 @@ def _rank(items: list) -> dict:
     return {a["name"]: i + 1 for i, a in enumerate(items)}
 
 
-MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre",
-          "octubre", "noviembre", "diciembre"]
+def months() -> list:
+    return t("enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre",
+             "January February March April May June July August September October November December").split()
 MIN_MONTH_PLAYS = 30    # a month needs at least this many saved plays to get its own column
 
 
-def ranking_evolution(hist: list, A: dict, months: int = 6, n: int = 8) -> dict:
+def ranking_evolution(hist: list, A: dict, max_months: int = 6, n: int = 8) -> dict:
     """Month-by-month artist ranking from the saved listening history. This month's top 8 artists and
     their position in each previous month. Until there are 2+ months of history, falls back to
     Spotify's own periods (a year ago / 6 months / this month)."""
@@ -127,24 +132,25 @@ def ranking_evolution(hist: list, A: dict, months: int = 6, n: int = 8) -> dict:
         c = counts.setdefault(key, Counter())
         for a in h["track"].split(" - ", 1)[0].split(", "):
             c[a.strip()] += 1
-    keys = [k for k in sorted(counts) if plays[k] >= MIN_MONTH_PLAYS][-months:]
+    keys = [k for k in sorted(counts) if plays[k] >= MIN_MONTH_PLAYS][-max_months:]
     if len(keys) >= 2:
         order = {k: sorted(counts[k].items(), key=lambda x: (-x[1], x[0])) for k in keys}
         ranks = {k: {a: i + 1 for i, (a, _) in enumerate(order[k])} for k in keys}
         multi_year = len({y for y, _ in keys}) > 1
         today = date.today()
-        cols = []
+        cols, names = [], months()
         for y, m in keys:
-            label = MONTHS[m - 1][:3].capitalize() + (f" {y % 100:02d}" if multi_year else "")
-            full = MONTHS[m - 1] + (" (hasta hoy)" if (y, m) == (today.year, today.month) else "")
-            cols.append({"label": label, "full": f"en {full}"})
+            label = names[m - 1][:3].capitalize() + (f" {y % 100:02d}" if multi_year else "")
+            full = names[m - 1] + (t(" (hasta hoy)", " (so far)") if (y, m) == (today.year, today.month) else "")
+            cols.append({"label": label, "full": t("en ", "in ") + full})
         rows = [{"artist": a, "ranks": [ranks[k].get(a) for k in keys], "plays": [counts[k].get(a, 0) for k in keys]}
                 for a, _ in order[keys[-1]][:n]]
         return {"monthly": True, "cols": cols, "rows": rows}
     r_month, r_6m, r_year = _rank(A["short_term"]), _rank(A["medium_term"]), _rank(A["long_term"])
     return {"monthly": False,
-            "cols": [{"label": "Hace un año", "full": "hace un año"}, {"label": "Hace 6 meses", "full": "hace 6 meses"},
-                     {"label": "Este mes", "full": "este mes"}],
+            "cols": [{"label": t("Hace un año", "A year ago"), "full": t("hace un año", "a year ago")},
+                     {"label": t("Hace 6 meses", "6 months ago"), "full": t("hace 6 meses", "6 months ago")},
+                     {"label": t("Este mes", "This month"), "full": t("este mes", "this month")}],
             "rows": [{"artist": a["name"], "ranks": [r_year.get(a["name"]), r_6m.get(a["name"]), r_month.get(a["name"])],
                       "plays": None} for a in A["short_term"][:n]]}
 
@@ -226,8 +232,9 @@ def summary_for_claude(data: dict, s: dict) -> str:
 # ---------- Spotify ----------
 
 def discoveries_playlist(sp) -> dict:
-    return get_or_create_playlist(sp, "discoveries_playlist", DISCOVERIES_NAME,
-                                  "Todas las recomendaciones de mis Wrapped · Hecha con Claude")
+    return get_or_create_playlist(sp, "discoveries_playlist", t(DISCOVERIES_NAME, DISCOVERIES_NAME_EN),
+                                  t("Todas las recomendaciones de mis Wrapped · Hecha con Claude",
+                                    "All the recommendations from my Wrapped · Made with Claude"))
 
 
 def save_recommendations(sp, recs: list, pl: dict) -> list:
@@ -236,20 +243,20 @@ def save_recommendations(sp, recs: list, pl: dict) -> list:
     already = {r["uri"] for r in feedback.load()}
     kept, tracks, missing, repeated = [], [], [], 0
     for r in recs:
-        t = find_track(sp, r["artist"], r["track"])
-        if not t:
+        track = find_track(sp, r["artist"], r["track"])
+        if not track:
             missing.append(f"{r['artist']} - {r['track']}")
-        elif t["uri"] in already or any(x["uri"] == t["uri"] for x in tracks):
+        elif track["uri"] in already or any(x["uri"] == track["uri"] for x in tracks):
             repeated += 1
         else:
             kept.append(r)
-            tracks.append(t)
-    added = set(add_unique(sp, pl["id"], [t["uri"] for t in tracks]))
-    feedback.record([t for t in tracks if t["uri"] in added], pl["id"])
-    print(f"«{DISCOVERIES_NAME}»: {len(added)} temas nuevos agregados"
-          + (f" (descartados por repetidos: {repeated})" if repeated else ""))
+            tracks.append(track)
+    added = set(add_unique(sp, pl["id"], [x["uri"] for x in tracks]))
+    feedback.record([x for x in tracks if x["uri"] in added], pl["id"])
+    print(f"«{pl.get('name') or DISCOVERIES_NAME}»: " + t(f"{len(added)} temas nuevos agregados", f"{len(added)} new tracks added")
+          + (t(f" (descartados por repetidos: {repeated})", f" (skipped as repeats: {repeated})") if repeated else ""))
     if missing:
-        print("No encontrados en Spotify: " + "; ".join(missing))
+        print(t("No encontrados en Spotify: ", "Not found on Spotify: ") + "; ".join(missing))
     return kept
 
 
@@ -259,28 +266,31 @@ def save_history(sp=None) -> int:
     before = len(_load_history())
     hist = update_history(sp.current_user_recently_played(limit=50)["items"])
     new = len(hist) - before
-    print(f"Historial: {new} reproducciones nuevas ({len(hist)} en total)")
+    print(t(f"Historial: {new} reproducciones nuevas ({len(hist)} en total)",
+            f"History: {new} new plays ({len(hist)} in total)"))
     return new
 
 
 def generate(use_claude: bool = True, playlist: bool = True, sp=None) -> dict:
     """Builds the Wrapped and returns the HTML path plus a summary (used by the email)."""
     sp = sp or get_spotify()
-    print("Bajando tus datos de Spotify...")
+    print(t("Bajando tus datos de Spotify...", "Downloading your Spotify data..."))
     data = collect(sp)
     s = stats(data)
 
-    ai, playlist_url = None, None
+    ai, playlist_url, playlist_name = None, None, t(DISCOVERIES_NAME, DISCOVERIES_NAME_EN)
     if use_claude:
         pl = discoveries_playlist(sp) if playlist else None
         if pl:
             feedback.seed_from_playlist(sp, pl["id"])
         fb = feedback.classify(sp, pl["id"] if pl else None, data["history"])
         fav = feedback.history_favorites(data["history"])
-        print(f"Aprendiendo de vos: {len(fb['liked'])} recomendaciones te gustaron, "
-              f"{len(fb['disliked'])} sacaste, {fav['plays']} reproducciones en tu historial")
-        print("Claude está analizando tu música...")
-        ai = ask_claude_json(get_claude(), SYSTEM, summary_for_claude(data, s) + feedback.prompt_section(fb, fav),
+        print(t(f"Aprendiendo de vos: {len(fb['liked'])} recomendaciones te gustaron, "
+                f"{len(fb['disliked'])} sacaste, {fav['plays']} reproducciones en tu historial",
+                f"Learning from you: {len(fb['liked'])} recommendations liked, "
+                f"{len(fb['disliked'])} removed, {fav['plays']} plays in your history"))
+        print(t("Claude está analizando tu música...", "Claude is analyzing your music..."))
+        ai = ask_claude_json(get_claude(), system_prompt(), summary_for_claude(data, s) + feedback.prompt_section(fb, fav),
                              SCHEMA, label="wrapped")
         ai["learning"] = {"liked": len(fb["liked"]), "disliked": len(fb["disliked"]), "plays": fav["plays"]}
         if pl:
@@ -288,12 +298,12 @@ def generate(use_claude: bool = True, playlist: bool = True, sp=None) -> dict:
             # this week's batch starts as "no reaction yet"
             fb["items"] += [{"added": datetime.now(timezone.utc).isoformat(), "status": "pending"}
                             for _ in ai["recommendations"]]
-            playlist_url = pl["external_urls"]["spotify"]
+            playlist_url, playlist_name = pl["external_urls"]["spotify"], pl.get("name") or playlist_name
         ai["learning"]["weeks"] = feedback.weekly_hit_rate(fb)
 
     out = paths().root / f"wrapped_{date.today():%Y-%m-%d}.html"
-    out.write_text(render(data, s, ai, playlist_url, DISCOVERIES_NAME), encoding="utf-8")
-    print(f"Listo: {out}")
+    out.write_text(render(data, s, ai, playlist_url, playlist_name), encoding="utf-8")
+    print(t(f"Listo: {out}", f"Done: {out}"))
     star = (data["artists"]["short_term"] or data["artists"]["medium_term"] or [{}])[0]
     song = (data["tracks"]["short_term"] or data["tracks"]["medium_term"] or [None])[0]
     return {"path": out, "user": data["user"], "ai": ai, "playlist_url": playlist_url,

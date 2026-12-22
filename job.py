@@ -12,6 +12,7 @@ import traceback
 from datetime import datetime, timedelta
 
 from common import SpotifyAuthNeeded, get_spotify, paths, paths_at
+from i18n import t, use_lang
 from storage import get_store, load_profile, migrate_owner, update_profile, user_workspace
 
 REPORT_LINK_DAYS = 30  # validity of the private report link when the web app isn't configured
@@ -42,11 +43,14 @@ def notify_reauth(profile: dict, reason: str):
         except ValueError:
             pass
     from mailer import send_mail
-    how = (f"Entrá a {WEB_BASE_URL} y volvé a iniciar sesión con Spotify." if WEB_BASE_URL else
-           "En tu compu, con el .venv activado, corré: python common.py --file token_azure.json "
-           "y subí ese archivo al Storage como .spotify_cache.")
-    send_mail("Spotify + Claude: hay que volver a autorizar Spotify",
-              f"Spotify hace vencer los permisos cada 6 meses.\n\n{reason}\n\n{how}", to=profile["email"])
+    with use_lang(profile.get("lang")):
+        how = (t(f"Entrá a {WEB_BASE_URL} y volvé a iniciar sesión con Spotify.",
+                 f"Go to {WEB_BASE_URL} and sign in with Spotify again.") if WEB_BASE_URL else
+               "En tu compu, con el .venv activado, corré: python common.py --file token_azure.json "
+               "y subí ese archivo al Storage como .spotify_cache.")
+        send_mail(t("Spotify + Claude: hay que volver a autorizar Spotify", "Spotify + Claude: please authorize Spotify again"),
+                  t("Spotify hace vencer los permisos cada 6 meses.", "Spotify expires the permissions every 6 months.")
+                  + f"\n\n{reason}\n\n{how}", to=profile["email"])
     flag.write_text(datetime.now().isoformat())
 
 
@@ -80,7 +84,7 @@ def run_wrapped(store) -> int:
         profile = load_profile(store, uid)
         if not (profile.get("weekly_email") and profile.get("email")):
             continue
-        with user_workspace(store, uid):
+        with user_workspace(store, uid), use_lang(profile.get("lang")):
             try:
                 info = wrapped.generate(use_claude=True, playlist=True, sp=get_spotify(headless=True))
                 name = info["path"].name

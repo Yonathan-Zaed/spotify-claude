@@ -1,10 +1,12 @@
 """HTML for the web app (user-facing text in Spanish). Plain strings, no template engine."""
 import hashlib
 import html
+import json
 from datetime import datetime
 from pathlib import Path
 
 from common import AVG_TRACK_MIN, fmt_duration, weekly_suggestions
+from i18n import lang, t
 
 e = html.escape
 
@@ -32,8 +34,13 @@ a{color:var(--acc)}
 .muted{color:var(--muted)}.small{font-size:14px}
 .bar{display:flex;align-items:center;gap:10px;margin-bottom:26px}
 .bar .logo{width:34px;height:34px;border-radius:9px}
-.bar b{flex:1;font:700 16px 'Bricolage Grotesque',sans-serif}
+.bar b{flex:1;min-width:0;font:700 16px 'Bricolage Grotesque',sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bar img.av{width:34px;height:34px;border-radius:50%;object-fit:cover;background:var(--raised)}
+.lang{display:inline-flex;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:2px}
+.lang button{background:none;border:0;color:var(--muted);font:700 12px Figtree,sans-serif;padding:5px 9px;border-radius:999px;cursor:pointer}
+.lang button[aria-pressed=true]{background:var(--raised);color:var(--text)}
+.lang button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.landing-top{display:flex;justify-content:flex-end}
 .bar .out{color:var(--muted);font-size:14px;text-decoration:none;padding:6px 4px}
 .hello{margin-bottom:22px}
 .hello h1{font-size:clamp(38px,10vw,56px);line-height:1;font-weight:800;letter-spacing:-.03em;margin-bottom:8px;overflow-wrap:anywhere}
@@ -88,7 +95,7 @@ footer{margin-top:26px;text-align:center}
 @media(min-width:720px){.sheet{left:50%;transform:translateX(-50%);width:680px;bottom:20px;border-radius:22px}}
 """
 
-HEAD = """<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
+HEAD = """<!DOCTYPE html><html lang="{lang}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#14304d">
 <link rel="manifest" href="/manifest.webmanifest?v={v}"><link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v={v}">
@@ -97,44 +104,63 @@ HEAD = """<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
 <title>{title}</title><style>{css}</style></head><body>"""
 
+# Language toggle: saves the choice (profile when logged in, session otherwise) and reloads
+LANG_JS = r"""
+document.querySelectorAll('.lang button').forEach(b=>b.onclick=async()=>{
+  if(b.getAttribute('aria-pressed')==='true')return;
+  await fetch('/api/lang',{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'fetch'},
+    body:JSON.stringify({lang:b.dataset.lang})});
+  location.reload();
+});
+"""
+
+
+def lang_toggle() -> str:
+    cur = lang()
+    btns = "".join(f"<button type='button' data-lang='{code}' aria-pressed='{'true' if code == cur else 'false'}' "
+                   f"aria-label='{label}'>{code.upper()}</button>"
+                   for code, label in (("es", "Español"), ("en", "English")))
+    return f"<div class='lang' role='group' aria-label='{t('Idioma', 'Language')}'>{btns}</div>"
+
 
 def page(title: str, body: str, script: str = "") -> str:
-    return (HEAD.format(title=e(title), css=CSS, v=ICON_V) + f"<main>{body}</main>"
-            + (f"<script>{script}</script>" if script else "") + "</body></html>")
+    return (HEAD.format(title=e(title), css=CSS, v=ICON_V, lang=lang()) + f"<main>{body}</main>"
+            + f"<script>{LANG_JS}{script}</script></body></html>")
 
 
 def landing(owner_name: str, message: str = "") -> str:
     note = f"<p class='note bad'>{e(message)}</p>" if message else ""
     return page("Spotify + Claude", f"""
+<div class="landing-top">{lang_toggle()}</div>
 <section class="landing">
   <img class="logo" src="/static/icon-192.png?v={ICON_V}" alt="">
-  <h1>Tu música, leída por Claude</h1>
+  <h1>{t('Tu música, leída por Claude', 'Your music, read by Claude')}</h1>
   <ul>
-    <li>Tu Wrapped cuando quieras, con gráficos y un análisis de tu perfil</li>
-    <li>Playlists armadas con IA a partir de lo que tenés ganas de escuchar</li>
-    <li>Recomendaciones nuevas cada semana, directo en tu Spotify</li>
+    <li>{t('Tu Wrapped cuando quieras, con gráficos y un análisis de tu perfil', 'Your Wrapped whenever you want, with charts and an analysis of your taste')}</li>
+    <li>{t('Playlists armadas con IA a partir de lo que tenés ganas de escuchar', 'AI-built playlists from whatever you feel like listening to')}</li>
+    <li>{t('Recomendaciones nuevas cada semana, directo en tu Spotify', 'New recommendations every week, straight into your Spotify')}</li>
   </ul>
   {note}
-  <a class="btn wide" href="/login">Entrar con Spotify</a>
-  <p class="muted small">Es una app privada: {e(owner_name)} tiene que habilitar tu cuenta de Spotify para que puedas entrar.</p>
+  <a class="btn wide" href="/login">{t('Entrar con Spotify', 'Sign in with Spotify')}</a>
+  <p class="muted small">{t(f'Es una app privada: {e(owner_name)} tiene que habilitar tu cuenta de Spotify para que puedas entrar.', f'This is a private app: {e(owner_name)} has to enable your Spotify account before you can sign in.')}</p>
 </section>""")
 
 
 def not_allowed(owner_name: str) -> str:
-    return page("Cuenta no habilitada", f"""
+    return page(t("Cuenta no habilitada", "Account not enabled"), f"""
+<div class="landing-top">{lang_toggle()}</div>
 <section class="landing">
   <img class="logo" src="/static/icon-192.png?v={ICON_V}" alt="">
-  <h1>Casi…</h1>
-  <p>Tu cuenta de Spotify todavía no está habilitada en esta app. Pedile a {e(owner_name)} que te agregue
-  (necesita el mail de tu cuenta de Spotify) y volvé a intentar.</p>
-  <a class="btn wide" href="/login">Probar de nuevo</a>
+  <h1>{t('Casi…', 'Almost…')}</h1>
+  <p>{t(f'Tu cuenta de Spotify todavía no está habilitada en esta app. Pedile a {e(owner_name)} que te agregue (necesita el mail de tu cuenta de Spotify) y volvé a intentar.', f'Your Spotify account isn’t enabled in this app yet. Ask {e(owner_name)} to add you (they need your Spotify account email) and try again.')}</p>
+  <a class="btn wide" href="/login">{t('Probar de nuevo', 'Try again')}</a>
 </section>""")
 
 
 def _fmt_report(name: str) -> str:
     try:
         d = datetime.strptime(name, "wrapped_%Y-%m-%d.html")
-        return d.strftime("%d/%m/%Y")
+        return d.strftime("%m/%d/%Y") if lang() == "en" else d.strftime("%d/%m/%Y")
     except ValueError:
         return name
 
@@ -144,60 +170,76 @@ def dashboard(ctx: dict) -> str:
     avatar = f"<img class='av' src='{e(p['image'])}' alt=''>" if p.get("image") else ""
     alert = ""
     if p.get("needs_login"):
-        alert = ("<p class='note bad'>Spotify pidió que vuelvas a autorizar la app. "
-                 "<a href='/login'>Volvé a entrar con Spotify</a>.</p>")
-    reports = "".join(f"<li><a href='/reports/{e(r)}'>Wrapped del {_fmt_report(r)}"
-                      f"<span class='{'new' if i == 0 else ''}'>{'Último' if i == 0 else 'Ver'}</span></a></li>"
+        alert = ("<p class='note bad'>" + t("Spotify pidió que vuelvas a autorizar la app. ",
+                                            "Spotify asked you to authorize the app again. ")
+                 + f"<a href='/login'>{t('Volvé a entrar con Spotify', 'Sign in with Spotify again')}</a>.</p>")
+    latest, see = t("Último", "Latest"), t("Ver", "Open")
+    reports = "".join(f"<li><a href='/reports/{e(r)}'>{t('Wrapped del', 'Wrapped from')} {_fmt_report(r)}"
+                      f"<span class='{'new' if i == 0 else ''}'>{latest if i == 0 else see}</span></a></li>"
                       for i, r in enumerate(ctx["reports"]))
     n = len(ctx["reports"])
-    reports_html = (f"<div class='history'><div class='history-head'><h3>Tus Wrapped anteriores</h3>"
-                    f"<span class='muted small'>{n} guardado{'s' if n != 1 else ''}</span></div>"
+    saved = t(f"{n} guardado{'s' if n != 1 else ''}", f"{n} saved")
+    reports_html = (f"<div class='history'><div class='history-head'><h3>{t('Tus Wrapped anteriores', 'Your past Wrapped')}</h3>"
+                    f"<span class='muted small'>{saved}</span></div>"
                     f"<ul class='reports{' fade' if n > 5 else ''}' id='reports'>{reports}</ul></div>") if n else ""
-    limit = ("" if ctx["calls_left"] is None else
-             f"<p class='muted small' style='margin-top:10px'>Te quedan {ctx['calls_left']} usos de IA por hoy.</p>")
-    spend = (f" · <span style='white-space:nowrap'>Gasto total en Claude: US$ {ctx['total_spend']:.2f}</span>"
+    left = ctx["calls_left"]
+    limit = ("" if left is None else
+             "<p class='muted small' style='margin-top:10px'>"
+             + t(f"Te quedan {left} usos de IA por hoy.", f"You have {left} AI uses left today.") + "</p>")
+    spend = (f" · <span style='white-space:nowrap'>{t('Gasto total en Claude', 'Total Claude spend')}: US$ {ctx['total_spend']:.2f}</span>"
              if ctx.get("total_spend") is not None else "")
     checked = "checked" if p.get("weekly_email") else ""
     chips = "".join(f"<button class='chip' type='button'>{e(c)}</button>" for c in weekly_suggestions())
-    options = "".join(f"<option value='{n}' {'selected' if n == 25 else ''}>{n} temas · ~{fmt_duration(n * AVG_TRACK_MIN)}</option>"
-                      for n in (10, 15, 20, 25, 30, 40, 50))
+    tracks = t("temas", "tracks")
+    options = "".join(f"<option value='{k}' {'selected' if k == 25 else ''}>{k} {tracks} · ~{fmt_duration(k * AVG_TRACK_MIN)}</option>"
+                      for k in (10, 15, 20, 25, 30, 40, 50))
+    name = e(p.get('display_name') or t('vos', 'there'))
     body = f"""
-<header class="bar"><img class="logo" src="/static/icon-192.png?v={ICON_V}" alt=""><b>Spotify + Claude</b>{avatar}
-<a href="/logout" class="out">Salir</a></header>
-<section class="hello"><h1>Hola, {e(p.get('display_name') or 'vos')}</h1>
-<p class="muted small">Tus datos son solo tuyos{spend}</p></section>
+<header class="bar"><img class="logo" src="/static/icon-192.png?v={ICON_V}" alt=""><b>Spotify + Claude</b>{lang_toggle()}{avatar}
+<a href="/logout" class="out">{t('Salir', 'Log out')}</a></header>
+<section class="hello"><h1>{t('Hola', 'Hi')}, {name}</h1>
+<p class="muted small">{t('Tus datos son solo tuyos', 'Your data is only yours')}{spend}</p></section>
 {alert}
 <section class="card feature">
-  <h2>Tu Wrapped</h2>
-  <p class="muted">Estadísticas, gráficos y la lectura de Claude sobre lo que escuchás. Tarda un minuto.</p>
-  <button class="btn wide" id="wrapped">Generar mi Wrapped</button>
+  <h2>{t('Tu Wrapped', 'Your Wrapped')}</h2>
+  <p class="muted">{t('Estadísticas, gráficos y la lectura de Claude sobre lo que escuchás. Tarda un minuto.', 'Stats, charts and Claude’s take on what you listen to. Takes about a minute.')}</p>
+  <button class="btn wide" id="wrapped">{t('Generar mi Wrapped', 'Generate my Wrapped')}</button>
   {reports_html}
 </section>
 <section class="card">
-  <h2>Nueva playlist</h2>
-  <p class="muted">Un mood, una actividad, una época, una persona, una peli… lo que se te ocurra.</p>
-  <textarea id="request" placeholder="¿Qué querés escuchar?"></textarea>
+  <h2>{t('Nueva playlist', 'New playlist')}</h2>
+  <p class="muted">{t('Un mood, una actividad, una época, una persona, una peli… lo que se te ocurra.', 'A mood, an activity, an era, a person, a movie… anything you can think of.')}</p>
+  <textarea id="request" placeholder="{t('¿Qué querés escuchar?', 'What do you want to listen to?')}"></textarea>
   <div class="chips">{chips}</div>
-  <p class="chips-note">Ideas nuevas cada lunes</p>
-  <div class="row"><select id="n">{options}</select>
-    <label><input type="checkbox" id="taste" checked> Basarme en lo que escucho</label></div>
-  <button class="btn wide" id="playlist">Crear playlist</button>
+  <p class="chips-note">{t('Ideas nuevas cada lunes', 'New ideas every Monday')}</p>
+  <div class="row"><select id="n" aria-label="{t('Cantidad de temas', 'Number of tracks')}">{options}</select>
+    <label><input type="checkbox" id="taste" checked> {t('Basarme en lo que escucho', 'Use my listening taste')}</label></div>
+  <button class="btn wide" id="playlist">{t('Crear playlist', 'Create playlist')}</button>
   {limit}
 </section>
 <section class="card">
-  <h2>Wrapped por mail</h2>
-  <p class="muted">Todos los domingos a las 10 te llega tu Wrapped de la semana, con PDF y versión interactiva.</p>
-  <input type="email" id="email" placeholder="tu@mail.com" value="{e(p.get('email') or '')}">
-  <div class="row" style="margin:12px 0 14px"><label><input type="checkbox" id="weekly" {checked}> Quiero recibirlo</label></div>
-  <button class="btn ghost" id="save">Guardar</button>
+  <h2>{t('Wrapped por mail', 'Wrapped by email')}</h2>
+  <p class="muted">{t('Todos los domingos a las 10 te llega tu Wrapped de la semana, con PDF y versión interactiva.', 'Every Sunday at 10 AM (Argentina time) you get your weekly Wrapped, with a PDF and an interactive version.')}</p>
+  <input type="email" id="email" placeholder="{t('tu@mail.com', 'you@email.com')}" value="{e(p.get('email') or '')}">
+  <div class="row" style="margin:12px 0 14px"><label><input type="checkbox" id="weekly" {checked}> {t('Quiero recibirlo', 'Send it to me')}</label></div>
+  <button class="btn ghost" id="save">{t('Guardar', 'Save')}</button>
 </section>
-<footer class="muted small">Agregala a tu pantalla de inicio desde el menú del navegador para usarla como una app.</footer>
+<footer class="muted small">{t('Agregala a tu pantalla de inicio desde el menú del navegador para usarla como una app.', 'Add it to your home screen from the browser menu to use it like an app.')}</footer>
 <section class="sheet" id="sheet" hidden>
-  <div class="head"><h2 id="sheet-title">Trabajando…</h2><span class="spin" id="spin"></span></div>
+  <div class="head"><h2 id="sheet-title">{t('Trabajando…', 'Working…')}</h2><span class="spin" id="spin"></span></div>
   <pre id="log"></pre>
   <div class="row" id="actions" style="margin:0"></div>
 </section>"""
-    return page("Spotify + Claude", body, JS)
+    return page("Spotify + Claude", body, js())
+
+
+def js() -> str:
+    texts = {"done": t("¡Listo!", "Done!"), "close": t("Cerrar", "Close"), "failed": t("No se pudo", "Something went wrong"),
+             "error": t("Error", "Error"), "relogin": t("Entrar de nuevo con Spotify", "Sign in with Spotify again"),
+             "wrapped": t("Generando tu Wrapped", "Generating your Wrapped"),
+             "playlist": t("Creando tu playlist", "Creating your playlist"),
+             "saved": t("Guardado", "Saved"), "notSaved": t("No se pudo guardar", "Couldn't save")}
+    return "const T=" + json.dumps(texts, ensure_ascii=False) + ";\n" + JS
 
 
 JS = r"""
@@ -223,17 +265,17 @@ async function poll(id){
 function closeSheet(){ $("sheet").hidden=true; busy(false); }
 function finish(j){
   $('spin').hidden=true;
-  if(j.status==='done'){$('sheet-title').textContent='¡Listo!';
-    actions([[j.result.label,j.result.url,false],['Cerrar',null,true,()=>{closeSheet(); if(j.result.reload) location.reload()}]]);}
-  else{$('sheet-title').textContent='No se pudo';$('log').textContent+=(j.log?'\n':'')+(j.error||'Error');
-    actions(j.login?[['Entrar de nuevo con Spotify','/login',false]]:[["Cerrar",null,true,closeSheet]]);}
+  if(j.status==='done'){$('sheet-title').textContent=T.done;
+    actions([[j.result.label,j.result.url,false],[T.close,null,true,()=>{closeSheet(); if(j.result.reload) location.reload()}]]);}
+  else{$('sheet-title').textContent=T.failed;$('log').textContent+=(j.log?'\n':'')+(j.error||T.error);
+    actions(j.login?[[T.relogin,'/login',false]]:[[T.close,null,true,closeSheet]]);}
 }
-$('wrapped').onclick=()=>start('/api/wrapped',{},'Generando tu Wrapped');
+$('wrapped').onclick=()=>start('/api/wrapped',{},T.wrapped);
 $('playlist').onclick=()=>{const t=$('request').value.trim(); if(!t){$('request').focus();return}
-  start('/api/playlist',{request:t,n:+$('n').value,use_taste:$('taste').checked},'Creando tu playlist')};
+  start('/api/playlist',{request:t,n:+$('n').value,use_taste:$('taste').checked},T.playlist)};
 document.querySelectorAll('.chip').forEach(c=>c.onclick=()=>{$('request').value=c.textContent;$('request').focus()});
 const rl=$('reports'); if(rl){const f=()=>rl.classList.toggle('fade',rl.scrollTop+rl.clientHeight<rl.scrollHeight-4);rl.onscroll=f;f()}
 $('save').onclick=async()=>{const r=await fetch('/api/settings',{method:'POST',headers:H,
   body:JSON.stringify({email:$('email').value.trim(),weekly_email:$('weekly').checked})});
-  const j=await r.json(); toast(r.ok?'Guardado':(j.error||'No se pudo guardar'))};
+  const j=await r.json(); toast(r.ok?T.saved:(j.error||T.notSaved))};
 """
