@@ -12,7 +12,7 @@ import json
 import os
 import webbrowser
 from collections import Counter
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from statistics import median
 from zoneinfo import ZoneInfo
 
@@ -248,7 +248,11 @@ def generate(use_claude: bool = True, playlist: bool = True, sp=None) -> dict:
         ai["learning"] = {"liked": len(fb["liked"]), "disliked": len(fb["disliked"]), "plays": fav["plays"]}
         if pl:
             ai["recommendations"] = save_recommendations(sp, ai["recommendations"], pl)
+            # this week's batch starts as "no reaction yet"
+            fb["items"] += [{"added": datetime.now(timezone.utc).isoformat(), "status": "pending"}
+                            for _ in ai["recommendations"]]
             playlist_url = pl["external_urls"]["spotify"]
+        ai["learning"]["weeks"] = feedback.weekly_hit_rate(fb)
 
     out = paths().root / f"wrapped_{date.today():%Y-%m-%d}.html"
     out.write_text(render(data, s, ai, playlist_url, DISCOVERIES_NAME), encoding="utf-8")

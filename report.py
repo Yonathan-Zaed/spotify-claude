@@ -197,6 +197,34 @@ def stacked_bar(items: list) -> str:
     return f"<div class='stack'>{segs}</div><ul class='legend row'>{legend}</ul>"
 
 
+HIT_COLORS = {"liked": "#338ced", "pending": "#4d4578", "disliked": "#e76624"}
+HIT_LABELS = {"liked": "Te gustaron", "pending": "Sin reacción todavía", "disliked": "Las sacaste"}
+
+
+def hit_rate(weeks: list) -> str:
+    """100% stacked bar per recommendation week: liked / no reaction yet / removed."""
+    weeks = [w for w in weeks if w["liked"] + w["pending"] + w["disliked"]]
+    if not weeks:
+        return ""
+    tot = {k: sum(w[k] for w in weeks) for k in HIT_COLORS}
+    n = sum(tot.values())
+    head = (f"<div class='hit-head'><b>{round(100 * tot['liked'] / n)}<small>%</small></b>"
+            f"<span>de las {n} recomendaciones te gustaron"
+            f"<em>Las guardaste en «Me gusta» o las escuchaste 2 veces o más. "
+            f"Sacaste {round(100 * tot['disliked'] / n)}%.</em></span></div>")
+    rows = []
+    for w in weeks:
+        total = w["liked"] + w["pending"] + w["disliked"]
+        segs = "".join(f"<i style='flex:{w[k]};background:{c}' data-tip='{HIT_LABELS[k]}: {w[k]} de {total}'></i>"
+                       for k, c in HIT_COLORS.items() if w[k])
+        rows.append(f"<li><span>Sem. {e(w['week'])}</span><div class='stack'>{segs}</div>"
+                    f"<b>{round(100 * w['liked'] / total)}%</b></li>")
+    legend = "".join(f"<li><i style='background:{c}'></i><span>{HIT_LABELS[k]}</span></li>"
+                     for k, c in HIT_COLORS.items())
+    return (f"<div class='hit'>{head}<ul class='legend row'>{legend}</ul>"
+            f"<ul class='hit-rows'>{''.join(rows)}</ul></div>")
+
+
 # ---------- Page ----------
 
 def render(data: dict, s: dict, ai, playlist_url, playlist_name: str) -> str:
@@ -279,9 +307,10 @@ def render(data: dict, s: dict, ai, playlist_url, playlist_name: str) -> str:
         link = (f"<a class='btn' href='{e(playlist_url)}' target='_blank' rel='noopener'>Abrir «{e(playlist_name)}» en Spotify</a>"
                 if playlist_url else "")
         claude_html = f"""
-<section class="card"><h3>Lo que dicen tus datos</h3><p class="note">La reading de Claude</p><ul class="obs">{obs}</ul></section>
+<section class="card"><h3>Lo que dicen tus datos</h3><p class="note">La lectura de Claude</p><ul class="obs">{obs}</ul></section>
 <section class="card"><div class="tabs-head"><div><h3>Para descubrir</h3>
   <p class="note">{e(learning_note)}</p></div>{link}</div>
+  {hit_rate(lr.get("weeks") or [])}
   <ol class="recs">{recs}</ol></section>"""
     else:
         profile_html = ("<section class='card'><p class='muted'>Corré <code>python wrapped.py</code> sin "
@@ -435,6 +464,14 @@ code{background:var(--raised);padding:1px 6px;border-radius:6px;font-size:14px}
 .legend span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.legend b{font-weight:600;color:var(--muted)}
 .legend.row{flex-direction:row;flex-wrap:wrap;gap:6px 16px;margin-top:10px}.legend.row span{flex:none}
 .stack{display:flex;gap:2px;height:14px;border-radius:7px;overflow:hidden}.stack i{display:block;min-width:4px}
+.hit{background:var(--bg);border-radius:16px;padding:16px 18px;margin-bottom:20px}
+.hit-head{display:flex;gap:14px;align-items:center}
+.hit-head b{font:800 46px/1 'Bricolage Grotesque',sans-serif;color:#338ced}.hit-head small{font-size:22px}
+.hit-head span{font-weight:600;display:flex;flex-direction:column}
+.hit-head em{font-style:normal;font-weight:400;color:var(--muted);font-size:13px}
+.hit-rows{list-style:none;padding:0;margin:14px 0 0;display:flex;flex-direction:column;gap:8px}
+.hit-rows li{display:grid;grid-template-columns:76px 1fr 40px;gap:10px;align-items:center;font-size:14px}
+.hit-rows span{color:var(--muted)}.hit-rows b{text-align:right}.hit-rows .stack{height:12px;cursor:pointer}
 .signature b{display:block;font-family:'Bricolage Grotesque',sans-serif;font-size:30px;line-height:1.1;margin-top:6px}
 .signature span{color:var(--acc);font-weight:600}.signature p{color:#d9d2f2}
 

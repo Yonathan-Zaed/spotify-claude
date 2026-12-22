@@ -12,7 +12,7 @@ and the user's most played tracks/artists from their own accumulated history.
 """
 import json
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from common import fmt_track, paths, playlist_tracks
 
@@ -64,7 +64,7 @@ def _saved(sp, uris: list) -> set:
 def classify(sp, playlist_id: str | None, history: list) -> dict:
     """Splits past recommendations into liked / disliked / pending."""
     recs = load()
-    out = {"all": [r["track"] for r in recs], "liked": [], "disliked": [], "pending": []}
+    out = {"all": [r["track"] for r in recs], "liked": [], "disliked": [], "pending": [], "items": []}
     if not recs:
         return out
     in_playlist = {t["uri"] for t in playlist_tracks(sp, playlist_id)} if playlist_id else set()
@@ -73,15 +73,29 @@ def classify(sp, playlist_id: str | None, history: list) -> dict:
         since = r.get("added") or "0000"
         plays = sum(1 for h in history if h["track"] == r["track"] and h["played_at"] >= since)
         removed = playlist_id and r.get("playlist_id") == playlist_id and r["uri"] not in in_playlist
-        if r["uri"] in saved:
-            out["liked"].append(r["track"])
+        if r["uri"] in saved or (plays >= LIKED_PLAYS and not removed):
+            status = "liked"
         elif removed:
-            out["disliked"].append(r["track"])
-        elif plays >= LIKED_PLAYS:
-            out["liked"].append(r["track"])
+            status = "disliked"
         else:
-            out["pending"].append(r["track"])
+            status = "pending"
+        out[status].append(r["track"])
+        out["items"].append({"added": r.get("added"), "status": status})
     return out
+
+
+def weekly_hit_rate(fb: dict, weeks: int = 8) -> list:
+    """Per week of recommendation (Monday's date): how many were liked, removed or got no reaction yet.
+    Recommendations from before feedback existed have no date and are left out."""
+    by_week = {}
+    for it in fb.get("items", []):
+        if not it["added"]:
+            continue
+        d = date.fromisoformat(it["added"][:10])
+        monday = d - timedelta(days=d.weekday())
+        w = by_week.setdefault(monday, {"liked": 0, "pending": 0, "disliked": 0})
+        w[it["status"]] += 1
+    return [{"week": f"{m:%d/%m}", **by_week[m]} for m in sorted(by_week)[-weeks:]]
 
 
 def history_favorites(history: list, days: int = HISTORY_DAYS) -> dict:
