@@ -209,6 +209,35 @@ def _strict(schema):
 
 # ---------- Spotify: reading ----------
 
+# Playlist ideas shown under the request box (UI text, in Spanish). 4 of them, rotating every week.
+SUGGESTIONS = [
+    "tarde de lluvia, tranquilo pero no triste", "para entrenar, energía alta", "rock nacional de los 80",
+    "para manejar de noche", "domingo a la mañana con mate", "previa con amigos antes de salir",
+    "para concentrarme estudiando, sin letra", "cumbia para la previa", "himnos de los 2000 que sabés de memoria",
+    "temas tristes para cantar a los gritos", "viaje en ruta hacia la costa", "para cocinar algo rico",
+    "indie suave para trabajar", "pop latino para bailar en casa", "lo-fi para leer", "canciones de películas de los 90",
+    "para correr 5 km", "verano en la pileta", "acústicos para una noche tranquila", "electrónica para arrancar el día",
+    "baladas en español de los 90", "temas que suenan a viaje en tren", "para limpiar la casa con energía",
+    "rap en español", "clásicos del rock que todos conocen", "para dormirme sin pensar en nada",
+    "soundtrack de videojuegos para concentrarme", "temas que suenan a final de película",
+    "música para una cena con amigos", "R&B para la noche", "para escalar, energía alta",
+    "temas de cuando tenía 15 años", "jazz moderno para un café", "canciones felices sin ser empalagosas",
+    "pop de los 2010 para cantar en el auto", "folk y guitarras para una tarde de sol", "reggaetón viejo, del bueno",
+    "para el último día de vacaciones", "punk y pop punk de los 2000", "temas instrumentales épicos",
+]
+
+
+def weekly_suggestions(n: int = 4, today=None) -> list:
+    """The same n suggestions all week, a different set the next week (changes on Mondays)."""
+    import random
+    weeks = ((today or datetime.now()).date() - datetime(2024, 1, 1).date()).days // 7   # 2024-01-01 is a Monday
+    per_cycle = len(SUGGESTIONS) // n            # go through the whole list before repeating any idea
+    cycle, pos = divmod(weeks, per_cycle)
+    pool = SUGGESTIONS[:]
+    random.Random(cycle).shuffle(pool)
+    return pool[pos * n:(pos + 1) * n]
+
+
 AVG_TRACK_MIN = 3.5  # typical song length, used for duration estimates
 
 

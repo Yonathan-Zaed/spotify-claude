@@ -17,7 +17,7 @@ try:
 except Exception:
     pass
 
-BG, SURFACE, RAISED, TEXT, MUTED, ACC = "#17122b", "#221c3a", "#2d2650", "#f4f0ff", "#a79fc9", "#9887ef"
+BG, SURFACE, RAISED, TEXT, MUTED, ACC = "#101e2d", "#1a2a3c", "#233953", "#f0f7ff", "#9cb2cc", "#5cc6f2"
 FONT = "Segoe UI"
 
 
@@ -86,9 +86,9 @@ class App(tk.Tk):
 
     # ---------- UI helpers ----------
     def _button(self, parent, text, cmd):
-        b = tk.Button(parent, text=text, command=cmd, bg=ACC, fg=BG, activebackground="#b3a6f5",
+        b = tk.Button(parent, text=text, command=cmd, bg=ACC, fg=BG, activebackground="#8ad8f7",
                       activeforeground=BG, relief="flat", font=(FONT, 13, "bold"), pady=14, cursor="hand2",
-                      disabledforeground="#5b5480", bd=0)
+                      disabledforeground="#3e5d7a", bd=0)
         return b
 
     def _check(self, parent, text, var):
@@ -194,11 +194,14 @@ class PlaylistDialog(tk.Toplevel):
         self.text.pack(fill="x")
         self.text.focus_set()
 
+        from common import weekly_suggestions
         examples = tk.Frame(self, bg=BG)
         examples.pack(fill="x", pady=(8, 12))
-        for example in ["tarde de lluvia, tranquilo pero no triste", "para escalar, energía alta",
-                        "rock nacional de los 80"]:
-            l = tk.Label(examples, text=example, bg=RAISED, fg=TEXT, font=(FONT, 9), padx=8, pady=3, cursor="hand2")
+        rows = [tk.Frame(examples, bg=BG) for _ in range(2)]
+        for r in rows:
+            r.pack(fill="x", pady=(0, 6))
+        for i, example in enumerate(weekly_suggestions()):   # 4 ideas, new ones every Monday
+            l = tk.Label(rows[i // 2], text=example, bg=RAISED, fg=TEXT, font=(FONT, 9), padx=8, pady=3, cursor="hand2")
             l.pack(side="left", padx=(0, 6))
             l.bind("<Button-1>", lambda _e, t=example: (self.text.delete("1.0", "end"), self.text.insert("1.0", t)))
 
