@@ -1,10 +1,23 @@
 """HTML for the web app (user-facing text in Spanish). Plain strings, no template engine."""
+import hashlib
 import html
 from datetime import datetime
+from pathlib import Path
 
 from common import AVG_TRACK_MIN, fmt_duration, weekly_suggestions
 
 e = html.escape
+
+
+def _icon_version() -> str:
+    """Short hash of the icon, added to its URL (?v=...) so browsers drop their cached copy when it changes."""
+    try:
+        return hashlib.md5((Path(__file__).with_name("static") / "icon-192.png").read_bytes()).hexdigest()[:8]
+    except OSError:
+        return "1"
+
+
+ICON_V = _icon_version()
 
 CSS = """
 :root{--bg:#101e2d;--surface:#1a2a3c;--raised:#233953;--line:#2e4967;--text:#f0f7ff;--muted:#9cb2cc;--soft:#d0e1f4;
@@ -78,15 +91,15 @@ footer{margin-top:26px;text-align:center}
 HEAD = """<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#14304d">
-<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
-<link rel="icon" href="/static/icon-192.png" sizes="192x192">
+<link rel="manifest" href="/manifest.webmanifest?v={v}"><link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v={v}">
+<link rel="icon" href="/static/icon-192.png?v={v}" sizes="192x192">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
 <title>{title}</title><style>{css}</style></head><body>"""
 
 
 def page(title: str, body: str, script: str = "") -> str:
-    return (HEAD.format(title=e(title), css=CSS) + f"<main>{body}</main>"
+    return (HEAD.format(title=e(title), css=CSS, v=ICON_V) + f"<main>{body}</main>"
             + (f"<script>{script}</script>" if script else "") + "</body></html>")
 
 
@@ -94,7 +107,7 @@ def landing(owner_name: str, message: str = "") -> str:
     note = f"<p class='note bad'>{e(message)}</p>" if message else ""
     return page("Spotify + Claude", f"""
 <section class="landing">
-  <img class="logo" src="/static/icon-192.png" alt="">
+  <img class="logo" src="/static/icon-192.png?v={ICON_V}" alt="">
   <h1>Tu música, leída por Claude</h1>
   <ul>
     <li>Tu Wrapped cuando quieras, con gráficos y un análisis de tu perfil</li>
@@ -110,7 +123,7 @@ def landing(owner_name: str, message: str = "") -> str:
 def not_allowed(owner_name: str) -> str:
     return page("Cuenta no habilitada", f"""
 <section class="landing">
-  <img class="logo" src="/static/icon-192.png" alt="">
+  <img class="logo" src="/static/icon-192.png?v={ICON_V}" alt="">
   <h1>Casi…</h1>
   <p>Tu cuenta de Spotify todavía no está habilitada en esta app. Pedile a {e(owner_name)} que te agregue
   (necesita el mail de tu cuenta de Spotify) y volvé a intentar.</p>
@@ -149,7 +162,7 @@ def dashboard(ctx: dict) -> str:
     options = "".join(f"<option value='{n}' {'selected' if n == 25 else ''}>{n} temas · ~{fmt_duration(n * AVG_TRACK_MIN)}</option>"
                       for n in (10, 15, 20, 25, 30, 40, 50))
     body = f"""
-<header class="bar"><img class="logo" src="/static/icon-192.png" alt=""><b>Spotify + Claude</b>{avatar}
+<header class="bar"><img class="logo" src="/static/icon-192.png?v={ICON_V}" alt=""><b>Spotify + Claude</b>{avatar}
 <a href="/logout" class="out">Salir</a></header>
 <section class="hello"><h1>Hola, {e(p.get('display_name') or 'vos')}</h1>
 <p class="muted small">Tus datos son solo tuyos{spend}</p></section>

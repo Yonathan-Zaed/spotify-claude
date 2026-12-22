@@ -201,9 +201,9 @@ def manifest():
     return JSONResponse({
         "name": "Spotify + Claude", "short_name": "Spotify+Claude", "start_url": "/", "display": "standalone",
         "background_color": "#101e2d", "theme_color": "#14304d", "lang": "es",
-        "icons": [{"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png"},
-                  {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png"},
-                  {"src": "/static/icon-maskable-512.png", "sizes": "512x512", "type": "image/png",
+        "icons": [{"src": f"/static/icon-192.png?v={web_ui.ICON_V}", "sizes": "192x192", "type": "image/png"},
+                  {"src": f"/static/icon-512.png?v={web_ui.ICON_V}", "sizes": "512x512", "type": "image/png"},
+                  {"src": f"/static/icon-maskable-512.png?v={web_ui.ICON_V}", "sizes": "512x512", "type": "image/png",
                    "purpose": "maskable"}],
     }, media_type="application/manifest+json")
 
