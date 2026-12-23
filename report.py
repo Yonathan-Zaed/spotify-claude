@@ -1,7 +1,9 @@
 """Builds the Wrapped HTML: layout + SVG charts, no external libraries. User-facing text in Spanish or English."""
+import base64
 import html
 import math
 from datetime import date
+from pathlib import Path
 from statistics import median
 
 from i18n import lang, t
@@ -259,6 +261,71 @@ def hit_rate(weeks: list) -> str:
 
 # ---------- Page ----------
 
+def _logo_data_uri() -> str:
+    """The app icon embedded in the page, so the card also works in the PDF and in local files."""
+    try:
+        raw = (Path(__file__).with_name("static") / "icon-192.png").read_bytes()
+        return "data:image/png;base64," + base64.b64encode(raw).decode()
+    except OSError:
+        return ""
+
+
+def share_card(data: dict, s: dict, ai) -> str:
+    """A 9:16 summary (Instagram-story shape) that fits in one phone screenshot."""
+    A, T = data["artists"], data["tracks"]
+    artists = (A["short_term"] or A["medium_term"])[:5]
+    tracks = (T["short_term"] or T["medium_term"])[:5]
+    if not artists:
+        return ""
+    star = artists[0]
+    photo = _img(star)
+    photo_html = f"<img src='{e(photo)}' alt=''>" if photo else ""
+
+    def top_list(items, label):
+        lis = "".join(f"<li><b>{i + 1}</b><span>{e(x['name'])}</span></li>" for i, x in enumerate(items))
+        return f"<div class='sc-list'><h4>{label}</h4><ol>{lis}</ol></div>"
+
+    stats = []
+    if s.get("median_age") is not None:
+        stats.append((f"{s['median_age']}", t("años", "yrs"), t("edad promedio de tu música", "average age of your music")))
+    hours = s.get("hours") or []
+    if sum(hours) >= 20:
+        peak = max(range(24), key=lambda h: hours[h])
+        stats.append((f"{peak}", "h", t("tu hora pico", "your peak hour")))
+    if ai and ai.get("genres"):
+        stats.append((e(ai["genres"][0]["genre"]), "", t("tu género", "your top genre")))
+    else:
+        stats.append((f"{s['variety']}", "", t("artistas distintos", "different artists")))
+    stats_html = "".join(f"<div><b{'' if v.isdigit() else ' class=txt'}>{v}<small>{u}</small></b><span>{lbl}</span></div>"
+                         for v, u, lbl in stats[:3])
+
+    quote = f"<p class='sc-quote'>{e(ai['title'])}</p>" if ai and ai.get("title") else ""
+    hours_html = ""
+    if sum(hours) >= 20:
+        top = max(hours) or 1
+        bars = "".join(f"<i class='{'pk' if h == peak else ''}' style='height:{max(4, 100 * v / top):.0f}%'></i>"
+                       for h, v in enumerate(hours))
+        hours_html = (f"<div class='sc-hours'><h4>{t('Cuándo escucho', 'When I listen')}</h4><div class='sc-bars'>{bars}</div>"
+                      f"<div class='sc-axis'><span>0 h</span><span>6 h</span><span>12 h</span><span>18 h</span><span>23 h</span></div></div>")
+    logo = _logo_data_uri()
+    logo_html = f"<img src='{logo}' alt=''>" if logo else ""
+    return f"""
+<section class="card share-wrap">
+  <h3>{t('Para compartir', 'To share')}</h3>
+  <p class="note">{t('Sacale una captura y subila a tus historias.', 'Take a screenshot and post it to your stories.')}</p>
+  <div class="share" role="img" aria-label="{t('Resumen de tu Wrapped', 'Your Wrapped summary')}">
+    <div class="sc-top"><span>{t('Mi Wrapped', 'My Wrapped')}</span><span>{fmt_date(date.today())}</span></div>
+    <div class="sc-hero"><div class="sc-photo">{photo_html}</div>
+      <div><span class="sc-k">{t('Mi artista del mes', 'My artist of the month')}</span><p class="sc-name">{e(star['name'])}</p></div></div>
+    {quote}
+    <div class="sc-lists">{top_list(artists, t('Top artistas', 'Top artists'))}{top_list(tracks, t('Top temas', 'Top tracks'))}</div>
+    {hours_html}
+    <div class="sc-stats">{stats_html}</div>
+    <div class="sc-foot">{logo_html}<span>Spotify + Claude</span></div>
+  </div>
+</section>"""
+
+
 def render(data: dict, s: dict, ai, playlist_url, playlist_name: str) -> str:
     A, T = data["artists"], data["tracks"]
 
@@ -416,6 +483,8 @@ def render(data: dict, s: dict, ai, playlist_url, playlist_name: str) -> str:
   {''.join(panels)}
 </section>
 
+{share_card(data, s, ai)}
+
 <footer class="muted">{t('Hecho con la API de Spotify y Claude', 'Made with the Spotify API and Claude')}</footer>
 </main>
 <div class="tip" role="tooltip" hidden></div>
@@ -437,6 +506,39 @@ code{background:var(--raised);padding:1px 6px;border-radius:6px;font-size:14px}
 .top{display:flex;justify-content:space-between;font-weight:600;margin-bottom:22px}
 
 .hero{display:grid;grid-template-columns:minmax(0,360px) 1fr;gap:36px;align-items:end;margin-bottom:28px}
+.share-wrap{display:flex;flex-direction:column;align-items:center;text-align:center}
+.share{container-type:inline-size;width:min(100%,380px);aspect-ratio:9/16;margin-top:6px;border-radius:24px;overflow:hidden;
+  background:radial-gradient(120% 70% at 85% 0%,#1f5fa8 0,transparent 60%),linear-gradient(180deg,#14304d,#0d1926);
+  color:var(--text);text-align:left;display:flex;flex-direction:column;padding:7cqw 7cqw 6cqw;gap:4.5cqw;break-inside:avoid}
+.sc-top{display:flex;justify-content:space-between;font-size:3.6cqw;color:var(--muted);font-weight:600}
+.sc-hero{display:grid;grid-template-columns:38cqw 1fr;gap:4.5cqw;align-items:end}
+.sc-photo{aspect-ratio:1;border-radius:6cqw 6cqw 6cqw 22cqw;overflow:hidden;background:var(--grad)}
+.sc-photo img{width:100%;height:100%;object-fit:cover;filter:grayscale(1) contrast(1.15);mix-blend-mode:multiply;display:block}
+.sc-k{font-size:3.4cqw;color:var(--muted)}
+.sc-name{margin:1cqw 0 0;font:800 8.4cqw/1 'Bricolage Grotesque',sans-serif;letter-spacing:-.02em;overflow-wrap:anywhere;
+  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.sc-quote{margin:0;font:700 5cqw/1.2 'Bricolage Grotesque',sans-serif;color:var(--soft);
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sc-lists{display:grid;grid-template-columns:1fr 1fr;gap:5cqw}
+.sc-list h4{margin:0 0 2cqw;font-size:3.6cqw;color:var(--acc);font-weight:700}
+.sc-list ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2.2cqw}
+.sc-list li{display:grid;grid-template-columns:5cqw 1fr;gap:1.5cqw;font-size:4.3cqw;line-height:1.25;min-width:0}
+.sc-list li b{color:var(--muted);font-weight:700}
+.sc-list li span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.sc-hours{flex:1;min-height:0;display:flex;flex-direction:column}
+.sc-hours h4{margin:0 0 2cqw;font-size:3.6cqw;color:var(--acc);font-weight:700}
+.sc-bars{flex:1;min-height:12cqw;display:flex;align-items:flex-end;gap:.8cqw}
+.sc-bars i{flex:1;border-radius:1cqw 1cqw 0 0;background:#2e5d8a}.sc-bars i.pk{background:var(--grad)}
+.sc-axis{display:flex;justify-content:space-between;font-size:2.8cqw;color:var(--muted);margin-top:1.2cqw}
+.sc-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:2.5cqw}
+.sc-stats div{background:rgba(255,255,255,.06);border-radius:3.5cqw;padding:3cqw;min-width:0}
+.sc-stats b{display:block;font:800 6.4cqw/1.05 'Bricolage Grotesque',sans-serif;background:var(--grad);-webkit-background-clip:text;
+  background-clip:text;-webkit-text-fill-color:transparent;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sc-stats b.txt{font-size:4.2cqw;line-height:1.15;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.sc-stats b small{font-size:3.6cqw;margin-left:.6cqw}
+.sc-stats span{display:block;font-size:2.9cqw;line-height:1.25;color:var(--muted);margin-top:1cqw}
+.sc-foot{display:flex;align-items:center;gap:2cqw;font:700 3.4cqw 'Bricolage Grotesque',sans-serif;color:var(--soft)}
+.sc-foot img{width:6cqw;height:6cqw;border-radius:1.5cqw}
 .duo{aspect-ratio:1;border-radius:28px 28px 28px 120px;overflow:hidden;background:var(--grad)}
 .duo img{width:100%;height:100%;object-fit:cover;filter:grayscale(1) contrast(1.15);mix-blend-mode:multiply;display:block}
 .hero-text h1{font-size:clamp(48px,9vw,104px);line-height:.92;margin:6px 0 26px;font-weight:800;letter-spacing:-.03em;overflow-wrap:anywhere}
@@ -527,6 +629,7 @@ footer{text-align:center;margin-top:30px;font-size:14px}
 padding:6px 10px;border-radius:8px;max-width:280px;box-shadow:0 6px 20px rgba(0,0,0,.35)}
 
 @media(max-width:820px){
+ .share-wrap{padding-left:10px;padding-right:10px}
  .hero{grid-template-columns:1fr;gap:20px}.duo{max-width:320px}
  .tiles{grid-template-columns:1fr 1fr}.tile:first-child{grid-column:1/-1}.g2,.g3{grid-template-columns:1fr}
  .when{grid-template-columns:1fr}.tracks,.obs,.recs{grid-template-columns:1fr}.tile b{font-size:42px}
@@ -537,6 +640,7 @@ padding:6px 10px;border-radius:8px;max-width:280px;box-shadow:0 6px 20px rgba(0,
  .tabs{display:none}[data-panel]{display:grid!important;margin-top:8px}
  [data-panel]::before{content:attr(data-label);grid-column:1/-1;color:var(--muted);font-weight:600;margin-top:10px}
  .scroll{overflow:visible}.hero-text h1{animation:none!important}.card,.tile{break-inside:avoid}
+ .share-wrap{display:none}
 }
 @media(prefers-reduced-motion:no-preference){.hero-text h1{animation:rise .7s cubic-bezier(.2,.8,.2,1) both}
  @keyframes rise{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}}
