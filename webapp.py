@@ -7,6 +7,7 @@ In Azure:      python job.py web                (see AZURE.md)
 Long tasks (Wrapped, playlists) run in a small thread pool; the page polls their status.
 Claude usage is paid by the app owner, so non-owners get a daily limit (DAILY_LIMIT).
 """
+import hashlib
 import io
 import json
 import os
@@ -212,7 +213,44 @@ def report(request: Request, name: str):
         with use_lang(_lang(request)):
             return HTMLResponse(web_ui.page(t("No encontrado", "Not found"),
                                             f"<p>{t('Ese reporte no existe.', 'That report does not exist.')}</p>"), 404)
-    return HTMLResponse(data.decode("utf-8"))
+    with use_lang(_lang(request)):
+        return HTMLResponse(_with_back_link(data.decode("utf-8")))
+
+
+BACK_CSS = ("<style>.app-back{display:inline-flex;align-items:center;gap:6px;margin:0 0 16px;padding:8px 15px 8px 10px;"
+            "border-radius:999px;background:#233953;color:#f0f7ff;font:600 14px Figtree,system-ui,sans-serif;"
+            "text-decoration:none}.app-back:hover{background:#2e4967}"
+            ".app-back:focus-visible{outline:2px solid #5cc6f2;outline-offset:2px}"
+            ".app-back svg{width:16px;height:16px}@media print{.app-back{display:none}}</style>")
+BACK_ICON = ("<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.5' stroke-linecap='round' "
+             "stroke-linejoin='round' aria-hidden='true'><path d='M15 18l-6-6 6-6'/></svg>")
+
+
+def _with_back_link(page: str) -> str:
+    """Adds a 'back to the app' button to a stored Wrapped (also older ones), only when served by the web app."""
+    link = f"{BACK_CSS}<a class='app-back' href='/'>{BACK_ICON}{t('Volver', 'Back')}</a>"
+    for tag in ("<main>", "<body>"):
+        if tag in page:
+            return page.replace(tag, tag + link, 1)
+    return link + page
+
+
+@app.get("/reports/{name}/share.png")
+def report_share_png(request: Request, name: str):
+    """The Wrapped's summary card as a PNG (rendered with Chromium, cached next to the report)."""
+    uid = _uid(request)
+    html = store.read(uid, f"reports/{name}") if uid and REPORT_NAME.match(name) else None
+    if html is None:
+        return Response(status_code=404)
+    key = f"reports/{name[:-5]}.{hashlib.md5(html).hexdigest()[:8]}.png"   # new hash if the report is regenerated
+    png = store.read(uid, key)
+    if png is None:
+        import pdf
+        png = pdf.share_card_png(html.decode("utf-8"))
+        store.write(uid, key, png, "image/png")
+    return Response(png, media_type="image/png",
+                    headers={"Content-Disposition": f'inline; filename="{name[:-5]}.png"',
+                             "Cache-Control": "private, max-age=86400"})
 
 
 @app.get("/manifest.webmanifest")

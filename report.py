@@ -308,21 +308,26 @@ def share_card(data: dict, s: dict, ai) -> str:
         hours_html = (f"<div class='sc-hours'><h4>{t('Cuándo escucho', 'When I listen')}</h4><div class='sc-bars'>{bars}</div>"
                       f"<div class='sc-axis'><span>0 h</span><span>6 h</span><span>12 h</span><span>18 h</span><span>23 h</span></div></div>")
     logo = _logo_data_uri()
-    logo_html = f"<img src='{logo}' alt=''>" if logo else ""
+    logo_html = f"<img src='{logo}' alt='Spotify + Claude'>" if logo else ""
+    labels = {"save": t("Guardar imagen", "Save image"), "share": t("Compartir imagen", "Share image"),
+              "busy": t("Generando imagen…", "Creating image…"),
+              "fail": t("No se pudo crear la imagen. Sacale una captura.", "Couldn't create the image. Take a screenshot instead.")}
+    data_attrs = " ".join(f"data-{k}='{e(v)}'" for k, v in labels.items())
     return f"""
 <section class="card share-wrap">
   <h3>{t('Para compartir', 'To share')}</h3>
-  <p class="note">{t('Sacale una captura y subila a tus historias.', 'Take a screenshot and post it to your stories.')}</p>
+  <p class="note">{t('Guardala como imagen o sacale una captura y subila a tus historias.', 'Save it as an image or take a screenshot and post it to your stories.')}</p>
   <div class="share" role="img" aria-label="{t('Resumen de tu Wrapped', 'Your Wrapped summary')}">
-    <div class="sc-top"><span>{t('Mi Wrapped', 'My Wrapped')}</span><span>{fmt_date(date.today())}</span></div>
+    <div class="sc-top"><span class="sc-brand">{logo_html}{t('Mi Wrapped', 'My Wrapped')}</span><span>{fmt_date(date.today())}</span></div>
     <div class="sc-hero"><div class="sc-photo">{photo_html}</div>
       <div><span class="sc-k">{t('Mi artista del mes', 'My artist of the month')}</span><p class="sc-name">{e(star['name'])}</p></div></div>
     {quote}
     <div class="sc-lists">{top_list(artists, t('Top artistas', 'Top artists'))}{top_list(tracks, t('Top temas', 'Top tracks'))}</div>
     {hours_html}
     <div class="sc-stats">{stats_html}</div>
-    <div class="sc-foot">{logo_html}<span>Spotify + Claude</span></div>
   </div>
+  <button type="button" class="btn share-btn" id="share-btn" hidden {data_attrs}>{labels['save']}</button>
+  <p class="note share-msg" id="share-msg" hidden></p>
 </section>"""
 
 
@@ -537,8 +542,12 @@ code{background:var(--raised);padding:1px 6px;border-radius:6px;font-size:14px}
 .sc-stats b.txt{font-size:4.2cqw;line-height:1.15;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .sc-stats b small{font-size:3.6cqw;margin-left:.6cqw}
 .sc-stats span{display:block;font-size:2.9cqw;line-height:1.25;color:var(--muted);margin-top:1cqw}
-.sc-foot{display:flex;align-items:center;gap:2cqw;font:700 3.4cqw 'Bricolage Grotesque',sans-serif;color:var(--soft)}
-.sc-foot img{width:6cqw;height:6cqw;border-radius:1.5cqw}
+.sc-top{align-items:center}
+.sc-brand{display:flex;align-items:center;gap:2cqw;color:var(--soft)}
+.sc-brand img{width:7.5cqw;height:7.5cqw;border-radius:2cqw}
+.share-btn{margin-top:16px;border:0;font:700 15px Figtree,sans-serif;cursor:pointer}
+.share-btn:disabled{opacity:.6;cursor:default}
+.share-msg{margin-top:10px}
 .duo{aspect-ratio:1;border-radius:28px 28px 28px 120px;overflow:hidden;background:var(--grad)}
 .duo img{width:100%;height:100%;object-fit:cover;filter:grayscale(1) contrast(1.15);mix-blend-mode:multiply;display:block}
 .hero-text h1{font-size:clamp(48px,9vw,104px);line-height:.92;margin:6px 0 26px;font-weight:800;letter-spacing:-.03em;overflow-wrap:anywhere}
@@ -646,7 +655,26 @@ padding:6px 10px;border-radius:8px;max-width:280px;box-shadow:0 6px 20px rgba(0,
  @keyframes rise{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}}
 """
 
-JS = """
+JS = r"""
+// "Save image" button: only when the report is served by the web app, which renders the PNG
+(()=>{
+  const b=document.getElementById('share-btn'), msg=document.getElementById('share-msg');
+  if(!b||!/^https?:$/.test(location.protocol)||!/\/reports\/wrapped_[\d-]+\.html$/.test(location.pathname))return;
+  const name=location.pathname.split('/').pop().replace('.html','.png');
+  const canShare=f=>navigator.canShare&&navigator.canShare({files:[f]});
+  if(canShare(new File([''],'x.png',{type:'image/png'})))b.textContent=b.dataset.share;
+  const label=b.textContent; b.hidden=false;
+  b.onclick=async()=>{
+    b.disabled=true;b.textContent=b.dataset.busy;msg.hidden=true;
+    try{
+      const r=await fetch(location.pathname+'/share.png');if(!r.ok)throw new Error(r.status);
+      const file=new File([await r.blob()],name,{type:'image/png'});
+      if(canShare(file)){try{await navigator.share({files:[file]})}catch(e){if(e.name!=='AbortError')throw e}}
+      else{const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.append(a);a.click();a.remove()}
+    }catch(e){msg.textContent=b.dataset.fail;msg.hidden=false}
+    b.disabled=false;b.textContent=label;
+  };
+})();
 const tip=document.querySelector('.tip');
 document.addEventListener('mousemove',ev=>{
   const t=ev.target.closest('[data-tip]');

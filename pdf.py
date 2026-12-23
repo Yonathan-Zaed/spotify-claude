@@ -32,6 +32,30 @@ def html_to_pdf(html_path: Path, pdf_path: Path | None = None) -> Path:
     return pdf_path
 
 
+CARD_WIDTH, CARD_SCALE = 400, 3   # 1200 x 2133 px, a bit above Instagram's 1080 x 1920
+
+
+def share_card_png(html: str) -> bytes:
+    """Screenshot of the Wrapped's 9:16 summary card, ready to post as a story."""
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page(viewport={"width": CARD_WIDTH + 80, "height": 1000}, device_scale_factor=CARD_SCALE)
+        page.emulate_media(reduced_motion="reduce")
+        page.set_content(html, wait_until="networkidle", timeout=60_000)
+        page.add_style_tag(content=f".share{{width:{CARD_WIDTH}px!important;border-radius:0!important}}")
+        page.evaluate("document.fonts.ready")
+        page.evaluate("document.querySelectorAll('.share img').forEach(i => i.loading = 'eager')")
+        try:
+            page.wait_for_function("[...document.querySelectorAll('.share img')].every(i => i.complete)", timeout=20_000)
+        except Exception:
+            pass
+        png = page.locator(".share").screenshot(type="png")
+        browser.close()
+    return png
+
+
 if __name__ == "__main__":
     import sys
     html_to_pdf(Path(sys.argv[1]))
