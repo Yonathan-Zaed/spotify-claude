@@ -73,3 +73,56 @@ def wrapped_mail(info: dict) -> tuple[str, str, str]:
 <p style="color:#9cb2cc;font-size:14px;margin:0">{pdf_note}</p>
 </div></div>"""
     return subject, "\n".join(lines), body
+
+
+def usage_mail(s: dict, page_url: str = "") -> tuple[str, str, str]:
+    """Builds subject, plain text and HTML of the owner's monthly Claude usage email."""
+    from usage import change_text, fmt_tokens, month_label
+    e = html.escape
+    tot, month = s["total"], month_label(s["month"])
+    change = change_text(tot["usd"], s["prev_usd"])
+    subject = t(f"Spotify + Claude: consumo de {month} (US$ {tot['usd']:.2f})",
+                f"Spotify + Claude: {month} usage (US$ {tot['usd']:.2f})")
+    cols = (t("Usuario", "User"), "Wrapped", t("Playlists", "Playlists"), "Tokens", t("Gasto", "Spend"))
+    users = [u for u in s["users"] if u["calls"]]
+    idle = [u["name"] for u in s["users"] if not u["calls"]]
+
+    lines = [t(f"Consumo de Claude en {month}", f"Claude usage in {month}"), "",
+             f"Total: US$ {tot['usd']:.2f}" + (f" ({change})" if change else ""),
+             f"Tokens: {fmt_tokens(tot['tin'])} {t('de entrada', 'in')} + {fmt_tokens(tot['tout'])} {t('de salida', 'out')}",
+             t(f"Usos: {tot['wrapped']} Wrapped y {tot['playlist']} playlists", f"Uses: {tot['wrapped']} Wrapped and {tot['playlist']} playlists").replace(" 1 playlists", " 1 playlist"), ""]
+    pl = lambda n: f"{n} playlist" + ("" if n == 1 else "s")
+    lines += [f"- {u['name']}: US$ {u['usd']:.2f} · {u['wrapped']} Wrapped · {pl(u['playlist'])} · "
+              f"{fmt_tokens(u['tin'] + u['tout'])} tokens" for u in users]
+    if idle:
+        lines += ["", t("Sin uso: ", "No usage: ") + ", ".join(idle)]
+    if page_url:
+        lines += ["", t(f"Resumen actualizado: {page_url}", f"Up-to-date summary: {page_url}")]
+
+    td = "padding:9px 6px;border-bottom:1px solid #2e4967"
+    head = "".join(f"<th style='{td};color:#9cb2cc;font-weight:600;text-align:{'left' if i == 0 else 'right'}'>{c}</th>"
+                   for i, c in enumerate(cols))
+    rows = "".join(
+        f"<tr><td style='{td};font-weight:600'>{e(u['name'])}</td><td style='{td};text-align:right'>{u['wrapped']}</td>"
+        f"<td style='{td};text-align:right'>{u['playlist']}</td><td style='{td};text-align:right'>{fmt_tokens(u['tin'] + u['tout'])}</td>"
+        f"<td style='{td};text-align:right;font-weight:700'>US$ {u['usd']:.2f}</td></tr>" for u in users)
+    idle_html = (f"<p style='color:#9cb2cc;font-size:14px;margin:12px 0 0'>{t('Sin uso este mes', 'No usage this month')}: "
+                 f"{e(', '.join(idle))}</p>") if idle else ""
+    button = (f"<p style='margin:24px 0 0'><a href='{e(page_url)}' style='background:#5cc6f2;background-image:linear-gradient(135deg,#4d8cf4,#5fd8f5);"
+              f"color:#101e2d;display:inline-block;padding:12px 20px;border-radius:999px;text-decoration:none;font-weight:700'>"
+              f"{t('Ver el resumen actualizado', 'See the up-to-date summary')}</a></p>") if page_url else ""
+    body = f"""<div style="background:#101e2d;padding:28px 0;font-family:Segoe UI,Helvetica,Arial,sans-serif">
+<div style="max-width:560px;margin:auto;background:#1a2a3c;border-radius:20px;padding:28px;color:#f0f7ff">
+<p style="color:#9cb2cc;margin:0 0 6px">{t('Consumo de Claude', 'Claude usage')}, {e(month)}</p>
+<h1 style="margin:0;font-size:40px;line-height:1.1">US$ {tot['usd']:.2f}</h1>
+<p style="color:#9cb2cc;margin:6px 0 20px">{e(change) if change else '&nbsp;'}</p>
+<table style="width:100%;border-collapse:collapse;font-size:15px;color:#f0f7ff;margin-bottom:6px">
+<tr><td style="color:#9cb2cc;padding:5px 0">Tokens</td><td style="text-align:right;font-weight:700">{fmt_tokens(tot['tin'])} {t('entrada', 'in')} + {fmt_tokens(tot['tout'])} {t('salida', 'out')}</td></tr>
+<tr><td style="color:#9cb2cc;padding:5px 0">{t('Usos', 'Uses')}</td><td style="text-align:right;font-weight:700">{tot['wrapped']} Wrapped · {pl(tot['playlist'])}</td></tr>
+</table>
+<h2 style="font-size:18px;margin:22px 0 4px">{t('Por usuario', 'By user')}</h2>
+<table style="width:100%;border-collapse:collapse;font-size:14px;color:#f0f7ff"><tr>{head}</tr>{rows}</table>
+{idle_html}{button}
+<p style="color:#9cb2cc;font-size:13px;margin:22px 0 0">{t('Montos estimados con el precio por token de cada modelo.', 'Amounts estimated from each model’s price per token.')}</p>
+</div></div>"""
+    return subject, "\n".join(lines), body

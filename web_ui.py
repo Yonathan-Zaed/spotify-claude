@@ -43,6 +43,25 @@ a{color:var(--acc)}
 .landing-top{display:flex;justify-content:flex-end}
 .bar .out{color:var(--muted);font-size:14px;text-decoration:none;padding:6px 4px}
 .hello{margin-bottom:22px}
+.back{display:inline-flex;align-items:center;gap:6px;margin-bottom:18px;padding:8px 15px 8px 10px;border-radius:999px;
+background:var(--raised);color:var(--text);font-weight:600;font-size:14px;text-decoration:none}
+.back svg{width:16px;height:16px}
+.u-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+.u-top select{width:auto}
+.u-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}
+.u-tile{background:var(--surface);border-radius:18px;padding:16px}
+.u-tile b{display:block;font:800 26px/1.1 'Bricolage Grotesque',sans-serif}
+.u-tile span{color:var(--muted);font-size:13px}
+.u-chart svg{width:100%;height:auto;display:block}
+.u-users{list-style:none;margin:0;padding:0}
+.u-users li{padding:12px 0;border-bottom:1px solid var(--line)}
+.u-users li:last-child{border-bottom:0}
+.u-row{display:flex;justify-content:space-between;gap:12px;font-weight:700}
+.u-row em{font-style:normal;color:var(--acc);font-weight:600;font-size:13px;margin-left:6px}
+.u-meta{color:var(--muted);font-size:14px;margin-top:2px}
+.u-share{height:6px;background:var(--bg);border-radius:3px;margin-top:8px;overflow:hidden}
+.u-share i{display:block;height:100%;background:var(--grad);border-radius:3px}
+@media(max-width:520px){.u-tiles{grid-template-columns:1fr 1fr}.u-tile:first-child{grid-column:1/-1}}
 .hello h1{font-size:clamp(38px,10vw,56px);line-height:1;font-weight:800;letter-spacing:-.03em;margin-bottom:8px;overflow-wrap:anywhere}
 .card{background:var(--surface);border-radius:22px;padding:22px;margin-bottom:14px}
 .card h2{margin-bottom:4px}.card>p.muted{margin-bottom:16px;font-size:15px}
@@ -187,6 +206,7 @@ def dashboard(ctx: dict) -> str:
              "<p class='muted small' style='margin-top:10px'>"
              + t(f"Te quedan {left} usos de IA por hoy.", f"You have {left} AI uses left today.") + "</p>")
     spend = (f" · <span style='white-space:nowrap'>{t('Gasto total en Claude', 'Total Claude spend')}: US$ {ctx['total_spend']:.2f}</span>"
+             f" · <a href='/usage' style='white-space:nowrap'>{t('Ver consumo', 'See usage')}</a>"
              if ctx.get("total_spend") is not None else "")
     checked = "checked" if p.get("weekly_email") else ""
     chips = "".join(f"<button class='chip' type='button'>{e(c)}</button>" for c in weekly_suggestions())
@@ -279,3 +299,77 @@ $('save').onclick=async()=>{const r=await fetch('/api/settings',{method:'POST',h
   body:JSON.stringify({email:$('email').value.trim(),weekly_email:$('weekly').checked})});
   const j=await r.json(); toast(r.ok?T.saved:(j.error||T.notSaved))};
 """
+
+
+BACK_ICON = ("<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.5' stroke-linecap='round' "
+             "stroke-linejoin='round' aria-hidden='true'><path d='M15 18l-6-6 6-6'/></svg>")
+
+
+def _month_bars(totals: list, selected: str) -> str:
+    """Spend per month (last 6), the selected month highlighted. One series, one axis."""
+    from usage import month_label
+    W, H, top, bottom, left = 360, 190, 24, 28, 4
+    mx = max((v for _, v in totals), default=0) or 1
+    slot = (W - left * 2) / len(totals)
+    bw = min(38, slot * 0.62)
+    parts = [f"<line x1='{left}' x2='{W - left}' y1='{H - bottom}' y2='{H - bottom}' stroke='#2e4967'/>"]
+    for i, (m, v) in enumerate(totals):
+        x = left + slot * i + (slot - bw) / 2
+        h = (H - top - bottom) * v / mx
+        y = H - bottom - h
+        fill = "url(#ug)" if m == selected else "#2e5d8a"
+        label = month_label(m)
+        if h > 0:
+            parts.append(f"<path d='M{x:.1f},{H - bottom} V{y + 4:.1f} q0,-4 4,-4 h{bw - 8:.1f} q4,0 4,4 V{H - bottom} Z' fill='{fill}'>"
+                         f"<title>{e(label)}: US$ {v:.2f}</title></path>")
+        if v > 0:
+            parts.append(f"<text x='{x + bw / 2:.1f}' y='{y - 7:.1f}' text-anchor='middle' fill='#d0e1f4' font-size='12'>"
+                         f"{v:.2f}</text>")
+        parts.append(f"<text x='{x + bw / 2:.1f}' y='{H - 10}' text-anchor='middle' fill='#9cb2cc' font-size='12'>"
+                     f"{e(label[:3].capitalize())}</text>")
+    defs = ("<defs><linearGradient id='ug' x1='0' y1='1' x2='0' y2='0'><stop offset='0' stop-color='#4d8cf4'/>"
+            "<stop offset='1' stop-color='#5fd8f5'/></linearGradient></defs>")
+    return (f"<svg viewBox='0 0 {W} {H}' role='img' aria-label='{t('Gasto por mes en dólares', 'Spend per month in dollars')}'>"
+            f"{defs}{''.join(parts)}</svg>")
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}" + ("" if n == 1 else "s")
+
+
+def usage_page(ctx: dict) -> str:
+    """Owner-only: Claude tokens and spend per user, by month."""
+    from usage import change_text, fmt_tokens, month_label
+    s, months = ctx["summary"], ctx["months"]
+    tot, sel = s["total"], s["month"]
+    options = "".join(f"<option value='{m}' {'selected' if m == sel else ''}>{e(month_label(m).capitalize())}</option>"
+                      for m in months)
+    change = change_text(tot["usd"], s["prev_usd"])
+    users = [u for u in s["users"] if u["calls"]]
+    idle = [u["name"] for u in s["users"] if not u["calls"]]
+    you = t("vos", "you")
+    rows = "".join(
+        f"<li><div class='u-row'><span>{e(u['name'])}{f'<em>{you}</em>' if u['owner'] else ''}</span><span>US$ {u['usd']:.2f}</span></div>"
+        f"<div class='u-meta'>{u['wrapped']} Wrapped · {_plural(u['playlist'], 'playlist')} · {fmt_tokens(u['tin'] + u['tout'])} tokens</div>"
+        f"<div class='u-share'><i style='width:{100 * u['usd'] / tot['usd'] if tot['usd'] else 0:.0f}%'></i></div></li>"
+        for u in users)
+    if not rows:
+        rows = f"<li class='muted'>{t('Nadie usó la IA este mes todavía.', 'Nobody has used the AI this month yet.')}</li>"
+    idle_html = (f"<p class='muted small' style='margin-top:12px'>{t('Sin uso', 'No usage')}: {e(', '.join(idle))}</p>"
+                 if idle and users else "")
+    body = f"""
+<a class="back" href="/">{BACK_ICON}{t('Volver', 'Back')}</a>
+<div class="u-top"><h1 style="font-size:clamp(30px,8vw,44px);font-weight:800;letter-spacing:-.02em">{t('Consumo de Claude', 'Claude usage')}</h1>
+<form method="get" action="/usage"><select name="month" aria-label="{t('Mes', 'Month')}" onchange="this.form.submit()">{options}</select>
+<noscript><button class="btn ghost">OK</button></noscript></form></div>
+<div class="u-tiles">
+  <div class="u-tile"><b>US$ {tot['usd']:.2f}</b><span>{t('gasto estimado', 'estimated spend')}{(' · ' + e(change)) if change else ''}</span></div>
+  <div class="u-tile"><b>{fmt_tokens(tot['tin'] + tot['tout'])}</b><span>tokens ({fmt_tokens(tot['tin'])} {t('entrada', 'in')} + {fmt_tokens(tot['tout'])} {t('salida', 'out')})</span></div>
+  <div class="u-tile"><b>{tot['wrapped'] + tot['playlist']}</b><span>{t('usos', 'uses')}: {tot['wrapped']} Wrapped · {_plural(tot['playlist'], 'playlist')}</span></div>
+</div>
+<section class="card"><h2>{t('Por usuario', 'By user')}</h2><p class="muted" style="margin-bottom:6px">{e(month_label(sel).capitalize())}</p>
+<ul class="u-users">{rows}</ul>{idle_html}</section>
+<section class="card u-chart"><h2>{t('Últimos 6 meses', 'Last 6 months')}</h2><p class="muted" style="margin-bottom:10px">{t('Gasto total por mes, en dólares', 'Total spend per month, in dollars')}</p>
+{_month_bars(ctx['totals'], sel)}</section>
+<p class="muted small">{t('Montos estimados con el precio por token de cada modelo. El resumen del mes te llega por mail el día 1.', 'Amounts estimated from each model’s price per token. The monthly summary is emailed to you on the 1st.')}</p>"""
+    return page(t("Consumo de Claude", "Claude usage"), body)

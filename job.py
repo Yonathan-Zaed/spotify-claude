@@ -16,7 +16,7 @@ from i18n import t, use_lang
 from storage import get_store, load_profile, migrate_owner, update_profile, user_workspace
 
 REPORT_LINK_DAYS = 30  # validity of the private report link when the web app isn't configured
-TASK_ALIASES = {"history": "history", "historial": "history", "wrapped": "wrapped", "web": "web"}
+TASK_ALIASES = {"history": "history", "historial": "history", "wrapped": "wrapped", "usage": "usage", "web": "web"}
 WEB_BASE_URL = os.getenv("WEB_BASE_URL", "").rstrip("/")
 
 
@@ -74,6 +74,28 @@ def run_history(store) -> int:
     return errors
 
 
+def run_usage_report(store, force: bool = False) -> int:
+    """Monthly email to the owner with Claude usage per user. Runs inside the 3-hourly history job:
+    from the 1st of each month it sends last month's summary once. `python job.py usage` sends it again."""
+    import usage
+    from mailer import send_mail, usage_mail
+    month = usage.report_due(store) or (usage.previous_month(usage.current_month()) if force else None)
+    if not month:
+        return 0
+    users = usage.collect(store)
+    summary = usage.summary(users, month)
+    if summary["total"]["calls"] == 0 and not force:
+        usage.mark_sent(store, month)   # nothing to report that month
+        return 0
+    owner = next((u for u in users if u["owner"]), None)
+    owner_lang = load_profile(store, owner["uid"]).get("lang") if owner else None
+    with use_lang(owner_lang):
+        subject, text, body = usage_mail(summary, f"{WEB_BASE_URL}/usage?month={month}" if WEB_BASE_URL else "")
+    send_mail(subject, text, body)   # goes to the owner (MAIL_TO)
+    usage.mark_sent(store, month)
+    return 0
+
+
 def run_wrapped(store) -> int:
     import wrapped
     from mailer import send_mail, wrapped_mail
@@ -119,11 +141,19 @@ def main(task: str) -> int:
         migrate_owner(store, user_id_from_token)
     except Exception:
         traceback.print_exc()
+    if task == "usage":
+        return run_usage_report(store, force=True)
     errors = {"history": run_history, "wrapped": run_wrapped}[task](store)
+    if task == "history":
+        try:
+            run_usage_report(store)
+        except Exception:
+            errors += 1
+            print(f"Monthly usage email failed:\n{traceback.format_exc()}")
     return 1 if errors else 0
 
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in TASK_ALIASES:
-        sys.exit("Usage: python job.py history|wrapped|web")
+        sys.exit("Usage: python job.py history|wrapped|usage|web")
     sys.exit(main(sys.argv[1]))

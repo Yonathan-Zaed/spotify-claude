@@ -253,6 +253,26 @@ def report_share_png(request: Request, name: str):
                              "Cache-Control": "private, max-age=86400"})
 
 
+@app.get("/usage", response_class=HTMLResponse)
+def usage_page(request: Request, month: str = ""):
+    """Owner-only summary of Claude tokens and spend per user."""
+    import usage
+    uid = _uid(request)
+    if not uid:
+        return RedirectResponse("/login?next=/usage")
+    profile = load_profile(store, uid)
+    with use_lang(_lang(request, profile)):
+        if not profile.get("owner"):
+            return HTMLResponse(web_ui.page(t("No encontrado", "Not found"),
+                                            f"<p>{t('Esta página no existe.', 'This page does not exist.')}</p>"), 404)
+        users = usage.collect(store)
+        months = usage.months_with_data(users)
+        if month not in months:
+            month = usage.current_month()
+        return web_ui.usage_page({"summary": usage.summary(users, month), "months": months,
+                                  "totals": usage.monthly_totals(users)})
+
+
 @app.get("/manifest.webmanifest")
 def manifest():
     return JSONResponse({

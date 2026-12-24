@@ -10,6 +10,7 @@ The interface (web, app, report and emails) is in Spanish.
 | `mood_playlist.py` | Describe a mood, activity or topic and Claude builds a playlist in your account, using your taste as a reference |
 | `wrapped.py` + `report.py` | On-demand Wrapped: listening stats + Claude's analysis, rendered as an HTML report with SVG charts |
 | `feedback.py` | Learns from past recommendations: never repeats them, uses the ones you saved/replayed (liked) or removed from the playlist (disliked), plus your most played tracks from your own history |
+| `usage.py` | Claude usage per user for the owner: `/usage` page in the web app and a monthly email on the 1st (sent by the history job; `python job.py usage` resends last month's) |
 | `app.pyw` | Desktop app (Tkinter) with one button per tool, plus a running total of Claude spend |
 | `mcp_server.py` | MCP server to control your Spotify from Claude Desktop or Claude Code |
 | `webapp.py` + `web_ui.py` | Multi-user web app (FastAPI): Spotify login, Wrapped, playlists, weekly-email settings; installable on the phone home screen |
