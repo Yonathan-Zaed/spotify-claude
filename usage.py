@@ -119,3 +119,28 @@ def report_due(store, today: date | None = None) -> str | None:
 
 def mark_sent(store, month: str):
     store.write(None, f"usage_reports/{month}.sent", f"{datetime.now(TZ):%Y-%m-%d %H:%M}".encode())
+
+
+def import_local(path: str) -> None:
+    """One-time: adds the Claude calls recorded on this computer (local usage.csv) to the owner's
+    usage in the cloud. Safe to run twice: rows already there are skipped."""
+    from pathlib import Path
+    from storage import get_store, merge_usage
+    data = Path(path).read_bytes()
+    rows = [r for r in data.decode("utf-8", "replace").splitlines()[1:] if r.strip()]
+    usd = sum(float(r.split(",")[-1]) for r in rows)
+    print(f"{path}: {len(rows)} llamadas, US$ {usd:.2f}")
+    store = get_store()
+    owner = next((u for u in store.list_users() if load_profile(store, u).get("owner")), None)
+    if not owner:
+        raise SystemExit("No encontré al dueño de la app en el Storage.")
+    added = merge_usage(store, owner, data)
+    print(f"Listo: {added} llamadas nuevas sumadas a tu consumo en la nube ({len(rows) - added} ya estaban).")
+
+
+if __name__ == "__main__":
+    import sys
+    if len(sys.argv) == 3 and sys.argv[1] == "--import":
+        import_local(sys.argv[2])
+    else:
+        sys.exit("Usage: python usage.py --import usage.csv")

@@ -109,20 +109,53 @@ def get_store():
 
 # ---------- Working on one user ----------
 
+def _usage_rows(data) -> list:
+    return [r for r in (data or b"").decode("utf-8", "replace").splitlines()[1:] if r.strip()]
+
+
+def merge_usage(store, uid: str, local: bytes, base: bytes | None = None) -> int:
+    """Adds rows to the user's stored usage.csv without overwriting it. Returns rows added.
+
+    With `base` (the file as it was downloaded), the rows appended since then are added as-is:
+    two things can run for the same user at once (a web task and the 3-hourly job) and each
+    uploads its own copy, so overwriting could drop billed calls. Without `base` (importing a
+    file from another computer), rows the store already has are skipped."""
+    stored, rows = _usage_rows(store.read(uid, "usage.csv")), _usage_rows(local)
+    if base is not None:
+        added = rows[len(_usage_rows(base)):]
+    else:
+        seen = set(stored)
+        added = [r for r in rows if r not in seen and not seen.add(r)]
+    if added:
+        merged = sorted(stored + added, key=lambda r: r.split(",", 1)[0])   # stable: same-minute rows keep order
+        header = "date,task,model,input_tokens,output_tokens,usd"
+        store.write(uid, "usage.csv", ("\n".join([header] + merged) + "\n").encode())
+    return len(added)
+
+
 @contextmanager
 def user_workspace(store, uid: str):
-    """Downloads the user's files to a temp folder, points paths() there, uploads them back."""
+    """Downloads the user's files to a temp folder, points paths() there, uploads them back.
+
+    usage.csv is merged instead of overwritten, and is saved even when the task fails halfway
+    (a Claude call that was already made is billed, so it has to be recorded)."""
     tmp = Path(tempfile.mkdtemp(prefix="user_"))
     try:
         for name in USER_FILES:
             data = store.read(uid, name)
             if data is not None:
                 (tmp / name).write_bytes(data)
-        with paths_at(tmp) as p:
-            yield p
+        usage_base = store.read(uid, "usage.csv") or b""
+        try:
+            with paths_at(tmp) as p:
+                yield p
+        finally:
+            usage = tmp / "usage.csv"
+            if usage.exists():
+                merge_usage(store, uid, usage.read_bytes(), base=usage_base)
         for name in USER_FILES:
             f = tmp / name
-            if f.exists():
+            if f.exists() and name != "usage.csv":
                 store.write(uid, name, f.read_bytes())
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
