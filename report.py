@@ -270,6 +270,40 @@ def _logo_data_uri() -> str:
         return ""
 
 
+def _split_track(name: str) -> tuple[str, str]:
+    """'Artist - Title' -> (title, artist)."""
+    artist, _, title = name.partition(" - ")
+    return (title, artist) if title else (name, "")
+
+
+def by_year_html(rows: list) -> str:
+    """Hours per year with that year's top artist and track: one series, one axis."""
+    if len(rows) < 2:
+        return ""
+    top = max(r["minutes"] for r in rows) or 1
+    lis = []
+    for r in rows:
+        hours = f"{round(r['minutes'] / 60):,}".replace(",", t(".", ","))
+        title, artist = _split_track(r["track"])
+        label = f"{r['year']}" + (t(" (hasta hoy)", " (so far)") if r["partial"] else "")
+        year_html = f"{r['year']}" + (f"<small>{t('hasta hoy', 'so far')}</small>" if r["partial"] else "")
+        approx = "≈" if r.get("estimated") else ""
+        tip = t(f"{label}: {approx}{hours} h, {r['plays']} reproducciones", f"{label}: {approx}{hours} h, {r['plays']} plays")
+        share = max(0.02, r["minutes"] / top)
+        lis.append(f"<li data-tip='{e(tip)}'><span class='y'>{year_html}</span>"
+                   f"<div class='yb'><i style='width:calc((100% - 64px) * {share:.3f})'></i><b>{approx}{hours} h</b></div>"
+                   f"<div class='yt'><b>{e(r['artist'])}</b><span>{e(title)}{(' · ' + e(artist)) if artist and artist != r['artist'] else ''}</span></div></li>")
+    total_h = round(sum(r["minutes"] for r in rows) / 60)
+    total = f"{total_h:,}".replace(",", t(".", ","))
+    note = t(f"Horas escuchadas cada año, con tu artista y tu tema más escuchados. {total} horas en total.",
+             f"Hours played each year, with your most played artist and track. {total} hours in total.")
+    return f"""<section class="card">
+  <h3>{t('Tu música año por año', 'Your music, year by year')}</h3>
+  <p class="note">{note}</p>
+  <ol class="yearlist">{''.join(lis)}</ol>
+</section>"""
+
+
 def share_card(data: dict, s: dict, ai) -> str:
     """A 9:16 summary (Instagram-story shape) that fits in one phone screenshot."""
     A, T = data["artists"], data["tracks"]
@@ -474,6 +508,8 @@ def render(data: dict, s: dict, ai, playlist_url, playlist_name: str) -> str:
   <div class="scroll" data-end>{year_dots(s['years'])}</div>
 </section>
 
+{by_year_html(s.get('by_year') or [])}
+
 <section class="card">
   <h3>{t('Cuándo escuchás', 'When you listen')}</h3>
   <p class="note">{e(range_txt)}</p>
@@ -511,6 +547,15 @@ code{background:var(--raised);padding:1px 6px;border-radius:6px;font-size:14px}
 .top{display:flex;justify-content:space-between;font-weight:600;margin-bottom:22px}
 
 .hero{display:grid;grid-template-columns:minmax(0,360px) 1fr;gap:36px;align-items:end;margin-bottom:28px}
+.yearlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+.yearlist li{display:grid;grid-template-columns:72px minmax(120px,1.3fr) minmax(0,1fr);gap:16px;align-items:center;cursor:default}
+.yearlist .y{font-weight:700}.yearlist .y small{display:block;font-weight:400;font-size:12px;color:var(--muted)}
+.yb{display:flex;align-items:center;gap:10px;min-width:0;width:100%}
+.yb i{display:block;height:12px;border-radius:6px;background:var(--grad);flex:none}
+.yb b{font-size:13px;color:var(--soft);font-weight:600;white-space:nowrap}
+.yt{min-width:0}.yt b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.yt span{display:block;font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:600px){.yearlist li{grid-template-columns:64px minmax(0,1fr);row-gap:4px}.yearlist .yt{grid-column:2}}
 .share-wrap{display:flex;flex-direction:column;align-items:center;text-align:center}
 .share{container-type:inline-size;width:min(100%,380px);aspect-ratio:9/16;margin-top:6px;border-radius:24px;overflow:hidden;
   background:radial-gradient(120% 70% at 85% 0%,#1f5fa8 0,transparent 60%),linear-gradient(180deg,#14304d,#0d1926);

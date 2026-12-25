@@ -20,7 +20,7 @@ from pathlib import Path
 from common import DATA_DIR, LEGACY_FILES, migrate_legacy_files, paths, paths_at
 
 USER_FILES = [".spotify_cache", ".state.json", "history.json", "usage.csv", "profile.json", ".reauth_notice",
-              "recommendations.json"]
+              "recommendations.json", "archive.json"]
 LEGACY_MARKER = "migrated_to_users.txt"
 
 

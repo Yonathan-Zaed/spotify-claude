@@ -155,6 +155,33 @@ def ranking_evolution(hist: list, A: dict, max_months: int = 6, n: int = 8) -> d
                       "plays": None} for a in A["short_term"][:n]]}
 
 
+def by_year(history: list) -> list:
+    """Hours per year from archive.json (a summary of a Spotify data export placed by hand in the
+    user's folder), plus later years from the saved history. No archive.json -> nothing to show."""
+    try:
+        arch = json.loads((paths().root / "archive.json").read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return []
+    years = dict(arch.get("years", {}))
+    this_year = today_local().year
+    for y in range(int(arch["last"][:4]) + 1, this_year + 1):
+        plays = [h for h in history if _local(h["played_at"]).year == y]
+        if plays:
+            artists = Counter(h["track"].split(" - ", 1)[0].split(", ")[0] for h in plays)
+            tracks = Counter(h["track"] for h in plays)
+            years[str(y)] = {"plays": len(plays), "minutes": None,
+                             "artists": [{"name": artists.most_common(1)[0][0]}],
+                             "tracks": [{"name": tracks.most_common(1)[0][0]}]}
+    rows = []
+    for y, g in sorted(years.items()):
+        if g["plays"] and g["artists"]:
+            rows.append({"year": int(y), "plays": g["plays"], "estimated": g["minutes"] is None,
+                         "minutes": g["minutes"] if g["minutes"] is not None else round(g["plays"] * 3.5),
+                         "artist": g["artists"][0]["name"], "track": g["tracks"][0]["name"] if g["tracks"] else "",
+                         "partial": int(y) == this_year})
+    return rows
+
+
 def stats(data: dict) -> dict:
     A, T = data["artists"], data["tracks"]
     top6 = T["medium_term"]
@@ -210,6 +237,7 @@ def stats(data: dict) -> dict:
         "weekdays": [weekdays.get(d, 0) for d in range(7)],
         "plays": len(hist),
         "range": (local_times[0].strftime("%d/%m/%Y"), local_times[-1].strftime("%d/%m/%Y")) if local_times else None,
+        "by_year": by_year(data["history"]),
         "most_repeated": {"track": top_repeat[0][0], "times": top_repeat[0][1]}
         if top_repeat and top_repeat[0][1] > 1 else None,
     }
