@@ -15,8 +15,9 @@ import json
 import os
 import re
 import unicodedata
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import anthropic
 import spotipy
@@ -84,6 +85,16 @@ def paths_at(root: Path):
 
 
 MULTIUSER = os.getenv("MULTIUSER") == "1"
+# The servers run in UTC: dates, the daily AI limit and the weekly suggestions follow local time instead
+LOCAL_TZ = ZoneInfo(os.getenv("TZ_LOCAL", "America/Argentina/Buenos_Aires"))
+
+
+def now_local() -> datetime:
+    return datetime.now(LOCAL_TZ)
+
+
+def today_local() -> date:
+    return now_local().date()
 CLAUDE_MODEL = os.getenv("CLAUDE_MODEL", "claude-sonnet-5-5")
 # USD per million tokens (input, output). The model's reasoning is billed as output.
 PRICES = {"claude-sonnet-5-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50), "claude-opus-5-5": (4.0, 20.0)}
@@ -179,7 +190,7 @@ def log_usage(label: str, usage) -> float:
     with usage_file.open("a", encoding="utf-8") as f:
         if new_file:
             f.write("date,task,model,input_tokens,output_tokens,usd\n")
-        f.write(f"{datetime.now():%Y-%m-%d %H:%M},{label},{CLAUDE_MODEL},{tin},{tout},{usd:.5f}\n")
+        f.write(f"{now_local():%Y-%m-%d %H:%M},{label},{CLAUDE_MODEL},{tin},{tout},{usd:.5f}\n")
     return usd
 
 
@@ -197,7 +208,7 @@ def total_spent(usage_csv: str | None = None) -> float:
 
 def calls_today(usage_csv: str) -> int:
     """How many Claude calls a usage.csv has for today (a retried call counts twice: it cost twice)."""
-    today = f"{datetime.now():%Y-%m-%d}"
+    today = f"{now_local():%Y-%m-%d}"
     return sum(1 for r in _usage_rows(usage_csv) if r[0].startswith(today))
 
 
@@ -251,7 +262,7 @@ SUGGESTIONS_EN = [   # same order as SUGGESTIONS, so both languages show the sam
 def weekly_suggestions(n: int = 4, today=None) -> list:
     """The same n suggestions all week, a different set the next week (changes on Mondays)."""
     import random
-    weeks = ((today or datetime.now()).date() - datetime(2024, 1, 1).date()).days // 7   # 2024-01-01 is a Monday
+    weeks = ((today or now_local()).date() - date(2024, 1, 1)).days // 7   # 2024-01-01 is a Monday
     per_cycle = len(SUGGESTIONS) // n            # go through the whole list before repeating any idea
     cycle, pos = divmod(weeks, per_cycle)
     order = list(range(len(SUGGESTIONS)))
@@ -305,9 +316,14 @@ def find_track(sp, artist: str, title: str):
     queries = [f'track:"{title}" artist:"{artist}"', f"{artist} {title}"]
     for q in queries:
         items = sp.search(q=q, type="track", limit=10)["tracks"]["items"]
+        wanted = _norm(artist)
         for item in items:
-            artist_names = [_norm(a["name"]) for a in item["artists"]]
-            if any(_norm(artist) in n or n in _norm(artist) for n in artist_names):
+            artist_names = [n for n in (_norm(a["name"]) for a in item["artists"]) if n]
+            if not wanted or not artist_names:   # non-Latin names normalize to "": compare as written
+                if any(a["name"].casefold() == artist.casefold() for a in item["artists"]):
+                    return item
+                continue
+            if any(wanted in n or n in wanted for n in artist_names):
                 return item
     return None
 

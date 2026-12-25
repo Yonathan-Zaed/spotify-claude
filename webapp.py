@@ -71,6 +71,7 @@ sys.stdout = _ThreadRouter(sys.stdout)
 
 TASKS: dict[str, dict] = {}
 _lock = threading.Lock()
+_start_lock = threading.Lock()
 _pool = ThreadPoolExecutor(max_workers=2)
 
 
@@ -120,6 +121,14 @@ def _lang(request: Request, profile: dict | None = None) -> str:
     return norm((profile or {}).get("lang") or request.session.get("lang"))
 
 
+async def _json_body(request: Request) -> dict:
+    try:
+        body = await request.json()
+    except ValueError:
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
 def _api_guard(request: Request):
     """Logged in + header that a cross-site form can't send (basic CSRF protection)."""
     uid = _uid(request)
@@ -162,7 +171,7 @@ def home(request: Request):
 def login(request: Request, next: str = "/"):
     state = secrets.token_urlsafe(24)
     request.session["oauth_state"] = state
-    request.session["next"] = next if next.startswith("/") and not next.startswith("//") else "/"
+    request.session["next"] = next if re.fullmatch(r"/(?![/\\])[\w\-./?=&%]*", next) else "/"
     oauth = spotify_oauth(headless=True, cache_handler=MemoryCacheHandler())
     return RedirectResponse(oauth.get_authorize_url(state=state))
 
@@ -298,7 +307,7 @@ def _start(request: Request, kind: str, work):
         return err
     profile = load_profile(store, uid)
     task_lang = _lang(request, profile)
-    with use_lang(task_lang):
+    with use_lang(task_lang), _start_lock:
         if _busy(uid):
             return JSONResponse({"error": t("Ya hay algo en marcha, esperá a que termine.",
                                             "Something is already running, wait for it to finish.")}, 409)
@@ -306,7 +315,7 @@ def _start(request: Request, kind: str, work):
         if left is not None and left <= 0:
             return JSONResponse({"error": t(f"Llegaste al límite de {DAILY_LIMIT} usos de IA por hoy. Mañana se renueva.",
                                             f"You reached today's limit of {DAILY_LIMIT} AI uses. It resets tomorrow.")}, 429)
-    return {"task_id": _submit(uid, kind, lambda: work(uid), task_lang)}
+        return {"task_id": _submit(uid, kind, lambda: work(uid), task_lang)}
 
 
 @app.post("/api/wrapped")
@@ -323,9 +332,12 @@ def api_wrapped(request: Request):
 
 @app.post("/api/playlist")
 async def api_playlist(request: Request):
-    body = await request.json()
+    body = await _json_body(request)
     text = str(body.get("request", "")).strip()[:500]
-    n = max(5, min(50, int(body.get("n") or 25)))
+    try:
+        n = max(5, min(50, int(body.get("n") or 25)))
+    except (TypeError, ValueError):
+        n = 25
     use_taste = bool(body.get("use_taste", True))
     if not text:
         with use_lang(_lang(request)):
@@ -355,7 +367,7 @@ async def api_settings(request: Request):
     uid, err = _api_guard(request)
     if err:
         return err
-    body = await request.json()
+    body = await _json_body(request)
     email = str(body.get("email", "")).strip()[:200]
     weekly = bool(body.get("weekly_email"))
     profile = load_profile(store, uid)
@@ -373,7 +385,7 @@ async def api_lang(request: Request):
     """Language toggle. Works signed out too (kept in the session) and is saved to the profile when signed in."""
     if request.headers.get("x-requested-with") != "fetch":
         return JSONResponse({"error": "Invalid request."}, 400)
-    body = await request.json()
+    body = await _json_body(request)
     value = norm(body.get("lang"))
     request.session["lang"] = value
     uid = _uid(request)

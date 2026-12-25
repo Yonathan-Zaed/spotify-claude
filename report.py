@@ -2,10 +2,10 @@
 import base64
 import html
 import math
-from datetime import date
 from pathlib import Path
 from statistics import median
 
+from common import today_local
 from i18n import lang, t
 
 e = html.escape
@@ -318,7 +318,7 @@ def share_card(data: dict, s: dict, ai) -> str:
   <h3>{t('Para compartir', 'To share')}</h3>
   <p class="note">{t('Guardala como imagen o sacale una captura y subila a tus historias.', 'Save it as an image or take a screenshot and post it to your stories.')}</p>
   <div class="share" role="img" aria-label="{t('Resumen de tu Wrapped', 'Your Wrapped summary')}">
-    <div class="sc-top"><span class="sc-brand">{logo_html}{t('Mi Wrapped', 'My Wrapped')}</span><span>{fmt_date(date.today())}</span></div>
+    <div class="sc-top"><span class="sc-brand">{logo_html}{t('Mi Wrapped', 'My Wrapped')}</span><span>{fmt_date(today_local())}</span></div>
     <div class="sc-hero"><div class="sc-photo">{photo_html}</div>
       <div><span class="sc-k">{t('Mi artista del mes', 'My artist of the month')}</span><p class="sc-name">{e(star['name'])}</p></div></div>
     {quote}
@@ -441,12 +441,12 @@ def render(data: dict, s: dict, ai, playlist_url, playlist_name: str) -> str:
     return f"""<!DOCTYPE html>
 <html lang="{lang()}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{t('Wrapped de', 'Wrapped for')} {e(data['user'])} · {fmt_date(date.today())}</title>
+<title>{t('Wrapped de', 'Wrapped for')} {e(data['user'])} · {fmt_date(today_local())}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Figtree:wght@400;500;600&display=swap" rel="stylesheet">
 <style>{CSS}</style></head>
 <body><main>
-<header class="top"><span>{t('Wrapped de', 'Wrapped for')} {e(data['user'])}</span><span class="muted">{fmt_date(date.today())}</span></header>
+<header class="top"><span>{t('Wrapped de', 'Wrapped for')} {e(data['user'])}</span><span class="muted">{fmt_date(today_local())}</span></header>
 
 <section class="hero">
   {hero_photo}

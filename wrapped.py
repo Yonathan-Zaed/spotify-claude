@@ -12,12 +12,12 @@ import json
 import os
 import webbrowser
 from collections import Counter
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from statistics import median
 from zoneinfo import ZoneInfo
 
 from common import (add_unique, ask_claude_json, find_track, fmt_track, get_claude,
-                    get_or_create_playlist, get_spotify, paths, top_items)
+                    get_or_create_playlist, get_spotify, paths, today_local, top_items)
 import feedback
 from i18n import claude_language, t
 from report import render
@@ -137,7 +137,7 @@ def ranking_evolution(hist: list, A: dict, max_months: int = 6, n: int = 8) -> d
         order = {k: sorted(counts[k].items(), key=lambda x: (-x[1], x[0])) for k in keys}
         ranks = {k: {a: i + 1 for i, (a, _) in enumerate(order[k])} for k in keys}
         multi_year = len({y for y, _ in keys}) > 1
-        today = date.today()
+        today = today_local()
         cols, names = [], months()
         for y, m in keys:
             label = names[m - 1][:3].capitalize() + (f" {y % 100:02d}" if multi_year else "")
@@ -158,7 +158,7 @@ def ranking_evolution(hist: list, A: dict, max_months: int = 6, n: int = 8) -> d
 def stats(data: dict) -> dict:
     A, T = data["artists"], data["tracks"]
     top6 = T["medium_term"]
-    this_year = date.today().year
+    this_year = today_local().year
 
     # Age of the music (years since release)
     dated = [(t, _year(t)) for t in top6 if _year(t)]
@@ -224,8 +224,9 @@ def summary_for_claude(data: dict, s: dict) -> str:
     keys = ("median_age", "oldest", "variety", "concentration", "feats",
             "rising", "falling", "loyal", "newcomers", "forgotten")
     out.append("\nComputed stats:\n" + json.dumps({k: s[k] for k in keys}, ensure_ascii=False))
-    out.append(f"\nListening times come from only {s['plays']} plays: don't draw conclusions "
-               "about what time of day they listen.")
+    if s["plays"] < 300:
+        out.append(f"\nListening times come from only {s['plays']} plays: don't draw conclusions "
+                   "about what time of day they listen.")
     return "\n".join(out)
 
 
@@ -301,7 +302,7 @@ def generate(use_claude: bool = True, playlist: bool = True, sp=None) -> dict:
             playlist_url, playlist_name = pl["external_urls"]["spotify"], pl.get("name") or playlist_name
         ai["learning"]["weeks"] = feedback.weekly_hit_rate(fb)
 
-    out = paths().root / f"wrapped_{date.today():%Y-%m-%d}.html"
+    out = paths().root / f"wrapped_{today_local():%Y-%m-%d}.html"
     out.write_text(render(data, s, ai, playlist_url, playlist_name), encoding="utf-8")
     print(t(f"Listo: {out}", f"Done: {out}"))
     star = (data["artists"]["short_term"] or data["artists"]["medium_term"] or [{}])[0]

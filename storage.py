@@ -133,30 +133,60 @@ def merge_usage(store, uid: str, local: bytes, base: bytes | None = None) -> int
     return len(added)
 
 
+def _merge_file(name: str, base: bytes | None, local: bytes, stored: bytes | None) -> bytes:
+    """What to upload for a file the task changed, given what is in the store now.
+
+    Another process (web request, the other job) may have changed the same file meanwhile:
+    profile keys changed by the task are applied on top of the stored profile, and history /
+    recommendations keep the entries of both sides. Other files: the task's version wins."""
+    if stored is None or stored == base:
+        return local
+    try:
+        if name == "profile.json":
+            before, mine, theirs = json.loads(base or b"{}"), json.loads(local), json.loads(stored)
+            theirs.update({k: v for k, v in mine.items() if before.get(k) != v})
+            return json.dumps(theirs, ensure_ascii=False, indent=2).encode()
+        if name in ("history.json", "recommendations.json"):
+            key = "played_at" if name == "history.json" else "uri"
+            merged = {e[key]: e for e in json.loads(stored)}
+            merged.update({e[key]: e for e in json.loads(local)})
+            items = list(merged.values())
+            if name == "history.json":
+                items.sort(key=lambda e: e["played_at"])
+            return json.dumps(items, ensure_ascii=False, indent=1).encode()
+    except (ValueError, KeyError, TypeError):
+        pass
+    return local
+
+
 @contextmanager
 def user_workspace(store, uid: str):
     """Downloads the user's files to a temp folder, points paths() there, uploads them back.
 
-    usage.csv is merged instead of overwritten, and is saved even when the task fails halfway
-    (a Claude call that was already made is billed, so it has to be recorded)."""
+    Only files the task changed are uploaded, merged with any change made meanwhile by
+    someone else (see _merge_file). usage.csv only gets rows appended, and is saved even
+    when the task fails halfway (a Claude call that was already made is billed)."""
     tmp = Path(tempfile.mkdtemp(prefix="user_"))
     try:
-        for name in USER_FILES:
-            data = store.read(uid, name)
+        base = {name: store.read(uid, name) for name in USER_FILES}
+        for name, data in base.items():
             if data is not None:
                 (tmp / name).write_bytes(data)
-        usage_base = store.read(uid, "usage.csv") or b""
         try:
             with paths_at(tmp) as p:
                 yield p
         finally:
             usage = tmp / "usage.csv"
             if usage.exists():
-                merge_usage(store, uid, usage.read_bytes(), base=usage_base)
+                merge_usage(store, uid, usage.read_bytes(), base=base["usage.csv"] or b"")
         for name in USER_FILES:
             f = tmp / name
-            if f.exists() and name != "usage.csv":
-                store.write(uid, name, f.read_bytes())
+            if name == "usage.csv" or not f.exists():
+                continue
+            local = f.read_bytes()
+            if local == base[name]:
+                continue          # unchanged: don't overwrite what others may have written
+            store.write(uid, name, _merge_file(name, base[name], local, store.read(uid, name)))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
