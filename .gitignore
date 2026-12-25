@@ -1,15 +1,26 @@
 # Secrets
 .env
+.env.*
+!.env.example
 .spotify_cache
 token_*.json
 
-# Local data
+# Local data (never commit: it's personal listening data)
 history.json
 .state.json
 usage.csv
+profile.json
+recommendations.json
 .reauth_notice
 wrapped_*.html
 wrapped_*.pdf
+wrapped_*.png
+
+# Created when running the web app locally (contains every user's token and data)
+users/
+reports/
+usage_reports/
+migrated_to_users.txt
 
 # Data files from older versions (Spanish names)
 historial.json
@@ -20,4 +31,3 @@ uso.csv
 # Python
 __pycache__/
 .venv/
-recommendations.json
