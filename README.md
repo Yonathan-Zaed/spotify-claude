@@ -3,7 +3,9 @@
 Python tools on top of the Spotify Web API and the Claude API: AI-built mood playlists, an
 on-demand "Wrapped" report with charts, a multi-user web app where friends log in with their own
 Spotify account, a desktop app, an MCP server, and a weekly Wrapped emailed as PDF from Azure.
-The interface (web, app, report and emails) is in Spanish.
+The interface (web, report and emails) is available in English and Spanish, switchable per user.
+
+![Spotify + Claude: web app, Wrapped report, shareable summary card and AI playlist builder](docs/screenshots/banner.png)
 
 | Component | What it does |
 |---|---|
@@ -17,6 +19,52 @@ The interface (web, app, report and emails) is in Spanish.
 | `storage.py` | Per-user storage (`users/<spotify_id>/`) on Azure Blob Storage or a local folder |
 | `job.py`, `pdf.py`, `mailer.py` | Container entry point: history for every user every 3 h, weekly Wrapped as PDF by email, and the web server |
 | `common.py` | Shared code: auth, Claude structured outputs, search, playlists, local state |
+
+## Screenshots
+
+*Demo data: a fictional listener, with generated cover art.*
+
+### Web app
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/screenshots/web-landing.png" alt="Landing page with Spotify sign-in"></td>
+    <td width="33%"><img src="docs/screenshots/web-dashboard.png" alt="Dashboard: generate a Wrapped, past reports, new playlist"></td>
+    <td width="33%"><img src="docs/screenshots/web-playlist.png" alt="Playlist built by Claude from a mood, with live progress"></td>
+  </tr>
+  <tr>
+    <td align="center">Sign in with Spotify</td>
+    <td align="center">Dashboard</td>
+    <td align="center">AI playlist from a mood</td>
+  </tr>
+</table>
+
+### Wrapped report
+
+![Wrapped overview: artist and track of the month, Claude's take, key stats](docs/screenshots/wrapped-overview.png)
+
+![Month-by-month artist ranking, sound profile, genres and signature track](docs/screenshots/wrapped-ranking-profile.png)
+
+![Listening clock and plays by day of the week](docs/screenshots/wrapped-listening.png)
+
+![Recommendations with weekly hit rate learned from feedback](docs/screenshots/wrapped-recommendations.png)
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/screenshots/wrapped-mobile.png" alt="Wrapped on a phone"></td>
+    <td width="33%"><img src="docs/screenshots/wrapped-share-card.png" alt="9:16 summary card to share on social media"></td>
+    <td width="33%"><img src="docs/screenshots/web-usage.png" alt="Owner-only Claude usage and spend per user"></td>
+  </tr>
+  <tr>
+    <td align="center">On the phone</td>
+    <td align="center">Shareable story card</td>
+    <td align="center">Claude usage per user (owner)</td>
+  </tr>
+</table>
+
+### Weekly email
+
+<img src="docs/screenshots/weekly-email.png" alt="Weekly Wrapped email with links to the interactive report and the discoveries playlist" width="560">
 
 ## Architecture (cloud)
 
