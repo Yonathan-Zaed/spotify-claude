@@ -270,37 +270,34 @@ def _logo_data_uri() -> str:
         return ""
 
 
-def _split_track(name: str) -> tuple[str, str]:
-    """'Artist - Title' -> (title, artist)."""
-    artist, _, title = name.partition(" - ")
-    return (title, artist) if title else (name, "")
-
-
 def by_year_html(rows: list) -> str:
-    """Hours per year with that year's top artist and track: one series, one axis."""
+    """Mini column chart: hours played per year. One series, one axis."""
     if len(rows) < 2:
         return ""
     top = max(r["minutes"] for r in rows) or 1
-    lis = []
+    num = lambda n: f"{n:,}".replace(",", t(".", ","))
+    best = max(rows, key=lambda r: r["minutes"])["year"]
+    cols = []
     for r in rows:
-        hours = f"{round(r['minutes'] / 60):,}".replace(",", t(".", ","))
-        title, artist = _split_track(r["track"])
-        label = f"{r['year']}" + (t(" (hasta hoy)", " (so far)") if r["partial"] else "")
-        year_html = f"{r['year']}" + (f"<small>{t('hasta hoy', 'so far')}</small>" if r["partial"] else "")
+        hours = round(r["minutes"] / 60)
         approx = "≈" if r.get("estimated") else ""
-        tip = t(f"{label}: {approx}{hours} h, {r['plays']} reproducciones", f"{label}: {approx}{hours} h, {r['plays']} plays")
-        share = max(0.02, r["minutes"] / top)
-        lis.append(f"<li data-tip='{e(tip)}'><span class='y'>{year_html}</span>"
-                   f"<div class='yb'><i style='width:calc((100% - 64px) * {share:.3f})'></i><b>{approx}{hours} h</b></div>"
-                   f"<div class='yt'><b>{e(r['artist'])}</b><span>{e(title)}{(' · ' + e(artist)) if artist and artist != r['artist'] else ''}</span></div></li>")
-    total_h = round(sum(r["minutes"] for r in rows) / 60)
-    total = f"{total_h:,}".replace(",", t(".", ","))
-    note = t(f"Horas escuchadas cada año, con tu artista y tu tema más escuchados. {total} horas en total.",
-             f"Hours played each year, with your most played artist and track. {total} hours in total.")
+        so_far = t(" (hasta hoy)", " (so far)") if r["partial"] else ""
+        tip = f"{r['year']}{so_far}: {approx}{num(hours)} h"
+        cls = "yc" + (" best" if r["year"] == best else "") + (" partial" if r["partial"] else "")
+        cols.append(f"<div class='{cls}' data-tip='{e(tip)}'><div class='bar'>"
+                    f"<i style='height:{max(2, 100 * r['minutes'] / top):.1f}%'><b>{approx}{num(hours)}</b></i></div>"
+                    f"<small><span class='y4'>{r['year']}</span><span class='y2'>’{str(r['year'])[2:]}</span></small></div>")
+    total = num(round(sum(r["minutes"] for r in rows) / 60))
+    partial = next((r["year"] for r in rows if r["partial"]), None)
+    note = t(f"Horas escuchadas por año, {total} en total", f"Hours played per year, {total} in total")
+    if partial:
+        note += t(f" ({partial} hasta hoy).", f" ({partial} so far).")
+    else:
+        note += "."
     return f"""<section class="card">
   <h3>{t('Tu música año por año', 'Your music, year by year')}</h3>
   <p class="note">{note}</p>
-  <ol class="yearlist">{''.join(lis)}</ol>
+  <div class="yearcols" style="grid-template-columns:repeat({len(rows)},1fr)">{''.join(cols)}</div>
 </section>"""
 
 
@@ -547,15 +544,6 @@ code{background:var(--raised);padding:1px 6px;border-radius:6px;font-size:14px}
 .top{display:flex;justify-content:space-between;font-weight:600;margin-bottom:22px}
 
 .hero{display:grid;grid-template-columns:minmax(0,360px) 1fr;gap:36px;align-items:end;margin-bottom:28px}
-.yearlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
-.yearlist li{display:grid;grid-template-columns:72px minmax(120px,1.3fr) minmax(0,1fr);gap:16px;align-items:center;cursor:default}
-.yearlist .y{font-weight:700}.yearlist .y small{display:block;font-weight:400;font-size:12px;color:var(--muted)}
-.yb{display:flex;align-items:center;gap:10px;min-width:0;width:100%}
-.yb i{display:block;height:12px;border-radius:6px;background:var(--grad);flex:none}
-.yb b{font-size:13px;color:var(--soft);font-weight:600;white-space:nowrap}
-.yt{min-width:0}.yt b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.yt span{display:block;font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-@media(max-width:600px){.yearlist li{grid-template-columns:64px minmax(0,1fr);row-gap:4px}.yearlist .yt{grid-column:2}}
 .share-wrap{display:flex;flex-direction:column;align-items:center;text-align:center}
 .share{container-type:inline-size;width:min(100%,380px);aspect-ratio:9/16;margin-top:6px;border-radius:24px;overflow:hidden;
   background:radial-gradient(120% 70% at 85% 0%,#1f5fa8 0,transparent 60%),linear-gradient(180deg,#14304d,#0d1926);
@@ -654,6 +642,14 @@ code{background:var(--raised);padding:1px 6px;border-radius:6px;font-size:14px}
 .signature span{color:var(--acc);font-weight:600}.signature p{color:#d0e1f4}
 
 .when{display:grid;grid-template-columns:300px 1fr;gap:30px;align-items:center}
+.yearcols{display:grid;gap:6px;margin-top:8px;padding-top:22px}
+.yc{display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer;min-width:0}
+.yc .bar{height:140px;width:100%;display:flex;align-items:flex-end;justify-content:center}
+.yc i{position:relative;display:block;width:100%;max-width:34px;background:linear-gradient(0deg,#4d8cf4,#5fd8f5);border-radius:4px 4px 0 0}
+.yc.partial i{opacity:.55}
+.yc b{font-style:normal;position:absolute;bottom:100%;left:50%;transform:translateX(-50%);padding-bottom:4px;font-size:12px;font-weight:600;color:var(--soft);white-space:nowrap}
+.yc small{color:var(--muted);font-size:12px}.yc .y2{display:none}
+@media(max-width:600px){.yearcols{gap:4px}.yc b{display:none}.yc.best b{display:block}.yc .y4{display:none}.yc .y2{display:inline}}
 .weekdays{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;height:150px}
 .wd{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;gap:6px;cursor:pointer}
 .wd i{display:block;width:100%;max-width:34px;background:linear-gradient(0deg,#4d8cf4,#5fd8f5);border-radius:4px 4px 0 0}

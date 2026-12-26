@@ -162,24 +162,15 @@ def by_year(history: list) -> list:
         arch = json.loads((paths().root / "archive.json").read_text(encoding="utf-8"))
     except (FileNotFoundError, ValueError):
         return []
-    years = dict(arch.get("years", {}))
+    years = {int(y): (g.get("plays", 0), g.get("minutes")) for y, g in arch.get("years", {}).items()}
     this_year = today_local().year
     for y in range(int(arch["last"][:4]) + 1, this_year + 1):
-        plays = [h for h in history if _local(h["played_at"]).year == y]
+        plays = sum(1 for h in history if _local(h["played_at"]).year == y)
         if plays:
-            artists = Counter(h["track"].split(" - ", 1)[0].split(", ")[0] for h in plays)
-            tracks = Counter(h["track"] for h in plays)
-            years[str(y)] = {"plays": len(plays), "minutes": None,
-                             "artists": [{"name": artists.most_common(1)[0][0]}],
-                             "tracks": [{"name": tracks.most_common(1)[0][0]}]}
-    rows = []
-    for y, g in sorted(years.items()):
-        if g["plays"] and g["artists"]:
-            rows.append({"year": int(y), "plays": g["plays"], "estimated": g["minutes"] is None,
-                         "minutes": g["minutes"] if g["minutes"] is not None else round(g["plays"] * 3.5),
-                         "artist": g["artists"][0]["name"], "track": g["tracks"][0]["name"] if g["tracks"] else "",
-                         "partial": int(y) == this_year})
-    return rows
+            years[y] = (plays, None)          # the saved history has no listening time: estimated
+    return [{"year": y, "plays": plays, "estimated": minutes is None,
+             "minutes": minutes if minutes is not None else round(plays * 3.5), "partial": y == this_year}
+            for y, (plays, minutes) in sorted(years.items()) if plays]
 
 
 def stats(data: dict) -> dict:
