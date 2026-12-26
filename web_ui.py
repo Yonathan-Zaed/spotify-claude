@@ -231,7 +231,7 @@ def dashboard(ctx: dict) -> str:
   <p class="muted">{t('Un mood, una actividad, una época, una persona, una peli… lo que se te ocurra.', 'A mood, an activity, an era, a person, a movie… anything you can think of.')}</p>
   <textarea id="request" placeholder="{t('¿Qué querés escuchar?', 'What do you want to listen to?')}"></textarea>
   <div class="chips">{chips}</div>
-  <p class="chips-note">{t('Ideas nuevas cada lunes', 'New ideas every Monday')}</p>
+  <p class="chips-note">{t('Ideas nuevas cada lunes · Pegá el link de una playlist tuya para sumarle temas', 'New ideas every Monday · Paste a link to one of your playlists to add tracks to it')}</p>
   <div class="row"><select id="n" aria-label="{t('Cantidad de temas', 'Number of tracks')}">{options}</select>
     <label><input type="checkbox" id="taste" checked> {t('Basarme en lo que escucho', 'Use my listening taste')}</label></div>
   <button class="btn wide" id="playlist">{t('Crear playlist', 'Create playlist')}</button>
